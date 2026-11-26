@@ -1,0 +1,172 @@
+# orthix: Data Schema
+
+v1 has **no database**. A trace file is the input record and the report is the output record, and both are versioned JSON. This document defines both formats, which act as orthix's schema, plus the SQLite schema to add later when history is needed.
+
+## 1. Trace format (input), version 1
+
+### Example
+
+```json
+{
+  "version": 1,
+  "run_id": "demo-1",
+  "handoffs": [
+    {
+      "id": "h1",
+      "from": "planner",
+      "to": "researcher",
+      "sent": {
+        "instructions": ["Do not email the customer", "Cite at least 3 sources"],
+        "values": {"budget_usd": 500, "region": "EU"},
+        "tasks": [{"id": "t1", "title": "Find pricing data", "status": "pending"}]
+      },
+      "received": {
+        "instructions": ["Email the customer", "Cite at least 3 sources"],
+        "values": {"budget_usd": 50, "region": "EU"},
+        "tasks": [{"id": "t1", "title": "Find pricing data", "status": "done", "evidence": []}]
+      }
+    }
+  ]
+}
+```
+
+### Fields
+
+**Trace**
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `version` | integer | yes | Must be `1` |
+| `run_id` | string | no | Free text. Defaults to the file stem (`trace` for `trace.json`), or `stdin`. |
+| `handoffs` | array of Handoff | yes | Can be empty. |
+
+**Handoff**
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `id` | string | yes | Non-empty. Unique within the trace. |
+| `from` | string | yes | Name of the sending agent. Non-empty. |
+| `to` | string | yes | Name of the receiving agent. Non-empty. |
+| `sent` | Payload | yes | What the sender passed on. |
+| `received` | Payload | yes | What the receiver actually got or acted on. |
+
+**Payload** (all fields optional; a missing field means empty)
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `instructions` | array of string | Each must be non-empty after trimming. |
+| `values` | object of string to number, string, or boolean | No nested objects or arrays in v1. `null` is rejected. |
+| `tasks` | array of Task | Task ids are unique within the payload. |
+
+**Task**
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `id` | string | yes | Non-empty. |
+| `title` | string | no | For display. |
+| `status` | string | yes | One of `pending`, `in_progress`, `done`, `failed`. |
+| `evidence` | array of string | no | Paths, URLs, or short notes. Defaults to `[]`. |
+
+**Validation rules**
+
+- Unknown fields are **rejected**, so a typo such as `"instruction"` fails loudly instead of silently checking nothing. This rule is what keeps a misspelled field from giving a false "clean" report.
+- Booleans are not numbers: `true` in `values` is compared as a boolean, never as `1`.
+- Every error message names its path, for example `handoffs[0].received.tasks[0].status: "finished" is not one of pending, in_progress, done, failed`.
+
+### In-memory model (`model.py`)
+
+```
+Trace(version: int, run_id: str, handoffs: tuple[Handoff, ...])
+Handoff(id: str, from_agent: str, to_agent: str, sent: Payload, received: Payload)
+Payload(instructions: tuple[str, ...], values: dict[str, int | float | str | bool], tasks: tuple[Task, ...])
+Task(id: str, title: str, status: str, evidence: tuple[str, ...])
+Finding(handoff_id: str, kind: str, severity: str, message: str, detail: dict)
+```
+
+All are frozen dataclasses. `from` is a Python keyword, so the fields are named `from_agent` and `to_agent` in code and mapped back to `from` and `to` in JSON.
+
+```mermaid
+erDiagram
+    TRACE ||--o{ HANDOFF : contains
+    HANDOFF ||--|| PAYLOAD : sent
+    HANDOFF ||--|| PAYLOAD : received
+    PAYLOAD ||--o{ INSTRUCTION : has
+    PAYLOAD ||--o{ VALUE : has
+    PAYLOAD ||--o{ TASK : has
+    HANDOFF ||--o{ FINDING : produces
+```
+
+## 2. Report format (output), version 1
+
+```json
+{
+  "version": 1,
+  "run_id": "demo-1",
+  "summary": {"handoffs": 1, "findings": 4, "error": 3, "warning": 1, "info": 0},
+  "findings": [
+    {
+      "handoff_id": "h1",
+      "from": "planner",
+      "to": "researcher",
+      "kind": "polarity_flip",
+      "severity": "error",
+      "message": "\"Do not email the customer\" -> \"Email the customer\"",
+      "detail": {"sent": "Do not email the customer", "received": "Email the customer"}
+    }
+  ]
+}
+```
+
+- It is shown pretty-printed above for readability. `--json` actually prints each report as one compact line (JSON Lines), one line per trace.
+- `summary` counts are taken **after** `--ignore` filtering.
+- `detail` fields per kind are listed in [ARCHITECTURE §4.3](ARCHITECTURE.md#43-rule-catalog).
+
+## 3. Versioning
+
+- Adding an optional field is not a breaking change, so `version` stays the same.
+- Renaming, removing, or tightening a field bumps `version`. orthix then reads the old version for at least one minor release.
+- Report `version` changes on the same terms, so tools that parse reports can check it.
+
+## 4. Later: history store (SQLite)
+
+Added only when users want trends across runs (see roadmap, phase L3). It uses stdlib `sqlite3`, a single file (default `.orthix/history.db`), and plain SQL with no ORM.
+
+```sql
+CREATE TABLE run (
+    id          INTEGER PRIMARY KEY,
+    run_id      TEXT NOT NULL,
+    source      TEXT NOT NULL,              -- trace file path or "stdin"
+    trace_sha256 TEXT NOT NULL UNIQUE,      -- same trace twice = one run
+    checked_at  TEXT NOT NULL,              -- ISO 8601 UTC
+    orthix_version TEXT NOT NULL
+);
+
+CREATE TABLE handoff (
+    id          INTEGER PRIMARY KEY,
+    run_pk      INTEGER NOT NULL REFERENCES run(id) ON DELETE CASCADE,
+    handoff_id  TEXT NOT NULL,
+    position    INTEGER NOT NULL,
+    from_agent  TEXT NOT NULL,
+    to_agent    TEXT NOT NULL,
+    UNIQUE (run_pk, handoff_id)
+);
+
+CREATE TABLE finding (
+    id          INTEGER PRIMARY KEY,
+    handoff_pk  INTEGER NOT NULL REFERENCES handoff(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL,
+    severity    TEXT NOT NULL CHECK (severity IN ('error','warning','info')),
+    message     TEXT NOT NULL,
+    detail_json TEXT NOT NULL,
+    review      TEXT NOT NULL DEFAULT 'open'
+                CHECK (review IN ('open','true_positive','false_positive'))
+);
+
+CREATE INDEX finding_by_kind ON finding(kind);
+CREATE INDEX handoff_by_pair ON handoff(from_agent, to_agent);
+```
+
+- Payloads are **not** stored. Traces may contain sensitive data, and the trace file already exists. Only findings and identifiers are kept.
+- The `review` column is what later feeds threshold tuning and precision measurement.
+- Schema version is tracked with `PRAGMA user_version`, with migrations as numbered SQL strings in one module.
+- If a shared HTTP service is added, the same tables move to PostgreSQL, with a `project` table and a `project_id` column on `run` for isolation.

@@ -1,0 +1,122 @@
+# orthix: API Design
+
+v1 exposes two interfaces: a **Python API** and a **CLI**. Both are public contracts and follow semantic versioning (0.x: breaking changes are allowed in minor releases, and are listed in the changelog). An HTTP API is sketched in §5 for later.
+
+## 1. Python API
+
+Everything public is importable from `orthix`. Anything else is private.
+
+```python
+from orthix import (
+    load_trace, parse_trace, check_trace, check_handoff,
+    Trace, Handoff, Payload, Task, Finding, TraceError,
+    ERROR, WARNING, INFO,
+)
+```
+
+| Function | Signature | Behavior |
+| --- | --- | --- |
+| `load_trace` | `(path: str \| os.PathLike) -> Trace` | Reads UTF-8 JSON and validates it. Raises `TraceError` (invalid JSON or schema) or `OSError` (file problems). |
+| `parse_trace` | `(obj: dict, source: str = "<memory>") -> Trace` | Validates an already-parsed dict. For code that builds traces in memory. |
+| `check_trace` | `(trace: Trace, *, threshold: float = 0.8) -> list[Finding]` | All findings for all handoffs, in stable order. |
+| `check_handoff` | `(handoff: Handoff, *, threshold: float = 0.8) -> list[Finding]` | Findings for one handoff. |
+
+**Types**
+
+- `Finding` has fields `handoff_id`, `kind`, `severity`, `message`, `detail`, and a method `to_dict()`. That method gives the report entry without `from`/`to`, which the CLI adds from the handoff.
+- Severity constants are `ERROR = "error"`, `WARNING = "warning"`, `INFO = "info"`. They are plain strings, so `f.severity == "error"` works.
+- `TraceError(ValueError)` carries `.path` (for example `handoffs[0].sent.values.budget_usd`) and `.source` (file name). `str(e)` gives `trace.json: handoffs[0].sent.values.budget_usd: null is not allowed`.
+- `threshold` must satisfy `0 < threshold <= 1`. Otherwise `ValueError` is raised.
+
+**Not in the v1 API (on purpose):** a rule registry, custom rule plugins, matcher injection, and async functions. They are added when a user needs them.
+
+## 2. CLI
+
+```
+orthix [-h] [--version] [--json] [--fail-on {error,warning,info}]
+       [--threshold FLOAT] [--ignore KIND] TRACE [TRACE ...]
+```
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `TRACE` | required | One or more trace file paths. `-` reads stdin, and may appear at most once. |
+| `--json` | off | Machine-readable report: one compact JSON object per trace, one per line (JSON Lines), even for a single trace. |
+| `--fail-on` | `error` | Lowest severity that makes the exit code `1`. |
+| `--threshold` | `0.8` | Instruction match similarity, in (0, 1]. |
+| `--ignore KIND` | none | Drop findings of this kind. Can be repeated. An unknown kind is a usage error (exit `2`), so a typo fails loudly. |
+| `--version` | — | Prints `orthix X.Y.Z`. |
+
+Also runnable as `python -m orthix ...`.
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | All traces valid, and no finding at or above `--fail-on`. |
+| `1` | At least one finding at or above `--fail-on`. |
+| `2` | Usage error, unreadable file, invalid JSON, or invalid trace. Every trace is loaded and validated before anything is checked or printed. On the first bad file orthix prints only the error, so a partial result is never mistaken for a clean one. |
+
+A report-only run (never fail) isn't a flag. CI configs already handle that, for example GitHub Actions' `continue-on-error: true`.
+
+### Text report
+
+```
+orthix: run demo-1 | 1 handoff | 4 findings (3 error, 1 warning)
+
+h1  planner -> researcher
+  error    polarity_flip     "Do not email the customer" -> "Email the customer"
+  error    changed_value     budget_usd: 500 -> 50
+  warning  status_changed    task t1: pending -> done
+  error    unsupported_done  task t1 "Find pricing data" is done with no evidence
+```
+
+- Header format: `orthix: run {run_id} | {n} handoff(s) | {k} finding(s) ({counts})`. Counts list only non-zero severities, in the order error, warning, info.
+- Handoffs with no findings are left out of the text report. A clean trace prints `orthix: run demo-1 | 1 handoff | no findings`.
+- Severity and kind columns are padded for alignment. There is no color in v1. Long instruction text is shown in full (no truncation), because a cut-off instruction hides the very change being reported.
+- With several traces, reports are separated by a blank line.
+
+### Error output (stderr, exit 2)
+
+```
+orthix: error: trace.json: line 4 column 12: Expecting ',' delimiter
+orthix: error: trace.json: handoffs[1].id: duplicate id "h1"
+orthix: error: missing.json: No such file or directory
+```
+
+## 3. Finding messages
+
+| Kind | Message template |
+| --- | --- |
+| `lost_instruction` | `"{sent}" not found in received (closest: "{best}" at {score:.2f})`; the closest part is omitted when nothing was received |
+| `polarity_flip` | `"{sent}" -> "{received}"` |
+| `number_changed` | `"{sent}" -> "{received}"` |
+| `added_instruction` | `"{received}" was not in sent` |
+| `missing_value` | `{key}: {sent} missing in received` |
+| `changed_value` | `{key}: {sent} -> {received}` |
+| `added_value` | `{key}: {received} was not in sent` |
+| `missing_task` | `task {id} "{title}" missing in received` |
+| `status_changed` | `task {id}: {sent} -> {received}` |
+| `unsupported_done` | `task {id} "{title}" is done with no evidence` |
+
+Values are rendered with `json.dumps`, so strings are quoted and numbers are not: `region: "EU" -> "US"`.
+
+## 4. Stability promises (v0.x)
+
+- Finding `kind` names, the report JSON keys, and the exit-code meanings are frozen from the first release. Changes require a major version bump.
+- Message wording may change in minor releases. Tools should parse `kind` and `detail`, not `message`.
+
+## 5. Later: HTTP API
+
+Added only if teams need a shared service (roadmap phase L5). This is a sketch, not a commitment.
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /v1/checks` | Body: a trace. Response: the report JSON. Stateless and stores nothing. |
+| `POST /v1/runs` | Store a trace's findings in history. Returns a run id. |
+| `GET /v1/runs?from_agent=&to_agent=&since=` | List stored runs with summaries. |
+| `GET /v1/runs/{id}` | One run's report. |
+| `PATCH /v1/findings/{id}` | Body: `{"review": "true_positive" \| "false_positive"}`. |
+| `GET /v1/stats/pairs` | Findings per agent pair over time. |
+| `GET /v1/health` | Liveness. |
+
+Requirements if built: API keys hashed at rest, every query scoped by project, a 1 MB request limit, and a request schema identical to the trace format (one validator, shared with the CLI).

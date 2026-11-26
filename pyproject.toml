@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "orthix"
+dynamic = ["version"]
+description = "Check multi-agent handoffs for lost instructions, changed numbers, and unsupported claims."
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Dhruv Mistry" }]
+dependencies = []
+
+[project.scripts]
+orthix = "orthix.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "orthix.__version__" }

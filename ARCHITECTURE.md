@@ -1,0 +1,144 @@
+# orthix: Architecture
+
+## 1. Shape of the system
+
+v1 is a single Python package with four modules and one dependency direction. There is no server, database, network access, or AI/ML component.
+
+```mermaid
+flowchart LR
+    subgraph User side
+        AG[Agent code / test harness] -- writes --> TF[(trace.json)]
+        PY[pytest / unittest suite]
+        CI[CI job]
+    end
+
+    subgraph orthix package
+        CLI[cli.py<br/>argparse, report, exit code]
+        MOD[model.py<br/>dataclasses, load_trace, validation]
+        CHK[check.py<br/>matching + rules<br/>check_handoff, check_trace]
+        EXT[extract.py<br/>numbers, negation, skeleton]
+        CLI --> MOD
+        CLI --> CHK
+        CHK --> MOD
+        CHK --> EXT
+    end
+
+    TF --> CLI
+    CI -- "orthix trace.json --fail-on error" --> CLI
+    PY -- "import orthix" --> MOD
+    PY --> CHK
+    CLI -- text or JSON --> OUT[stdout]
+    CLI -- 0 / 1 / 2 --> CI
+```
+
+**Dependency rule:** `extract.py` imports nothing from orthix. `model.py` imports nothing from orthix. `check.py` imports `model` and `extract`. `cli.py` is the only module that touches files, stdout, or `sys.exit`. So every rule is a pure function, tested with in-memory objects.
+
+## 2. Components
+
+| Component | Responsibility | Does not |
+| --- | --- | --- |
+| `model.py` | Defines `Trace`, `Handoff`, `Payload`, `Task`, `Finding`. Parses JSON into them and validates every field, raising `TraceError` with a path-qualified message. | Compare anything. |
+| `extract.py` | Pure text helpers: `numbers(text)`, `is_negated(text)`, `skeleton(text)`. | Know about handoffs. |
+| `check.py` | Matches instructions; runs the rules; returns `list[Finding]` in a stable order. | Read files or print. |
+| `cli.py` | Parses arguments, loads files (or stdin), runs checks, filters with `--ignore`, renders text or JSON, picks the exit code. | Contain rule logic. |
+| `__init__.py` | Re-exports the public API. | Anything else. |
+
+## 3. Data flow, input to output
+
+1. `cli.main(argv)` parses arguments.
+2. **Load every trace before checking any.** For each path (or `-` for stdin): read bytes, decode as `utf-8-sig`, then `json.loads`. `utf-8-sig` accepts a UTF-8 BOM, which Windows PowerShell 5.1 writes when redirecting with `>`. Bad JSON gives exit `2` with the file, line, and column.
+3. `model.parse_trace(obj, source)` builds a frozen `Trace` and validates it. Invalid data gives exit `2` with the path of the bad field. If `run_id` is absent, it defaults to the file stem (or `stdin`).
+4. Only after all traces are valid, `check.check_trace(trace, threshold=...)` calls `check_handoff` for each handoff in order. So a bad third file never leaves two reports printed above an error.
+5. `check_handoff` runs, in this order: instruction rules, value rules, task rules. Each rule returns findings.
+6. The CLI drops findings whose kind is in `--ignore`.
+7. The report is rendered as text (default) or JSON (`--json`).
+8. Exit code: `1` if any remaining finding has severity at or above `--fail-on` (default `error`), otherwise `0`.
+
+## 4. The checking engine
+
+### 4.1 Text normalization (`extract.py`)
+
+- `normalize(s)`: lowercase; replace curly quotes; expand "n't" to " not"; collapse whitespace; strip trailing punctuation.
+- `numbers(s)`: finds numbers with the pattern `\d+(?:,\d{3})*(?:\.\d+)?`, plus an optional `k` or `m` suffix (case-insensitive, not followed by a letter). It removes thousands commas, applies `k`=1e3 and `m`=1e6, and returns a sorted list of floats. A leading `-` counts as a minus sign only when it is not preceded by a digit or letter.
+  - `"$1,200"` gives `[1200.0]`.
+  - `"1.2k"` gives `[1200.0]`.
+  - `"5-10"` gives `[5.0, 10.0]`, a range rather than a negative number.
+  - `"1,2"` gives `[1.0, 2.0]`, because a comma joins digits only when exactly three follow it.
+  - `"10%"` gives `[10.0]`. The `%` is kept in the skeleton, so `"10%"` vs `"10"` lowers the match score rather than counting as a number change.
+  - `"5m"` (five minutes) gives `[5000000.0]`. This is a known false reading, and it is harmless when both sides say `5m`. It's marked `ponytail:`.
+- `NEGATIONS`: `not, no, never, without, avoid, cannot, nor`, plus "don't" and similar after normalization.
+- `is_negated(s)`: true if an odd number of negation tokens appear. An odd count catches "not ... not" double negatives, which is crude. It's marked `ponytail:` with an upgrade path.
+- `skeleton(s)`: normalized text with negation tokens removed and numbers replaced by `#`. `"Do not spend more than $500"` and `"Spend more than $50"` both give `"do spend more than #"`.
+
+### 4.2 Instruction matching
+
+1. Build the skeleton of every sent and received instruction.
+2. Pair up exact skeleton matches first (score 1.0, no difflib call). In a faithful handoff this pairs almost everything.
+3. Score each remaining (sent, received) pair with `SequenceMatcher(None, a, b)`. Pairs whose `real_quick_ratio()` or `quick_ratio()` upper bound is already below `threshold` are skipped before the full `ratio()`.
+4. Greedy one-to-one assignment: take the highest-scoring pair, remove both, and repeat while the score is at least `threshold` (default `0.8`). Ties are broken by sent index, then received index, so output is deterministic.
+5. Matched pairs go to the rules below. Leftover sent instructions are lost. Leftover received instructions are added.
+
+**Cost:** one full `ratio()` takes about 40 µs on a typical instruction (measured on Python 3.12). Worst case per handoff is n·m ratios, so 20 × 20 unmatched instructions is about 16 ms. That fits the performance target in §7. Marked `ponytail:` with an upgrade path (a token-index prefilter) if real traces exceed it.
+
+### 4.3 Rule catalog
+
+| Kind | Severity | Fires when | Detail fields |
+| --- | --- | --- | --- |
+| `lost_instruction` | error | A sent instruction has no match | `sent`, `best_candidate`, `best_score` |
+| `polarity_flip` | error | A matched pair differs in `is_negated` | `sent`, `received` |
+| `number_changed` | error | A matched pair has different `numbers()` lists | `sent`, `received`, `sent_numbers`, `received_numbers` |
+| `added_instruction` | warning | A received instruction has no match | `received` |
+| `missing_value` | error | A key in `sent.values` is absent from `received.values` | `key`, `sent` |
+| `changed_value` | error | A key's value differs (numbers compared as numbers, so `500 == 500.0`; strings compared exactly) | `key`, `sent`, `received` |
+| `added_value` | info | A key in `received.values` is absent from `sent.values` | `key`, `received` |
+| `missing_task` | error | A sent task `id` is absent from received | `task_id`, `title` |
+| `status_changed` | warning | A task's `status` differs between sides | `task_id`, `sent`, `received` |
+| `unsupported_done` | error | A task on the received side has `status: "done"` and empty `evidence` | `task_id`, `title` |
+
+If a pair has both a polarity flip and a number change, both findings are reported. Each finding carries `handoff_id`, so the report can group by handoff.
+
+**Finding order:** by handoff order in the trace, then by rule order in the table above, then by item index. The same input always gives byte-identical output, which the golden test relies on.
+
+## 5. Backend, frontend, database, APIs, AI/ML
+
+| Layer | v1 | Later |
+| --- | --- | --- |
+| Backend | None. orthix is a library and a CLI. | Optional FastAPI service that wraps `check_trace` (see [API_DESIGN](API_DESIGN.md#5-later-http-api)). |
+| Frontend | Terminal text report. | Server-rendered dashboard, only if non-CLI reviewers need it. |
+| Database | None. Trace files are the storage. | SQLite history of runs and findings (see [DATABASE_SCHEMA](DATABASE_SCHEMA.md#4-later-history-store-sqlite)). |
+| APIs | Python API and CLI contract. | HTTP API. |
+| AI/ML | None, by design. Results are deterministic and explainable. | Optional embedding matcher, and LLM extraction for free text. Both are opt-in extras, measured against the golden set before they ship. |
+
+## 6. How it grows
+
+The seams are already in place, so later additions don't require rewrites:
+
+```mermaid
+flowchart TB
+    subgraph Core["core (v1, zero dependencies)"]
+        M[model] --> C[check]
+        E[extract] --> C
+    end
+    CLI[cli] --> Core
+    REC[recorder helper] -. builds .-> M
+    ADP[framework adapters] -. use .-> REC
+    SEM["orthix[semantic]: embedding matcher"] -. replaces score function .-> C
+    LLM["orthix[llm]: free text to Payload"] -. produces .-> M
+    HIST[history: sqlite3] -. stores .-> F[(findings)]
+    SVC[HTTP service] --> Core
+    SVC --> HIST
+    DASH[dashboard] --> SVC
+```
+
+- The matcher's scoring is a single function, `_score(a, b)`. A semantic matcher replaces that function. No interface is added until a second implementation exists.
+- LLM extraction outputs a `Payload`, so every rule works on it unchanged.
+- History and the service consume `Finding` objects through their existing `to_dict()`.
+
+## 7. Cross-cutting concerns
+
+- **Determinism:** no randomness, no clock, no network. The same trace gives the same output.
+- **Security:** traces may hold sensitive data. orthix reads only the paths it's given, never writes files, never makes network calls, and never evaluates trace content. JSON is parsed with `json.loads` only.
+- **Performance:** target under 2 s for 100 handoffs with up to 20 instructions per side, even if none match exactly (the worst case). Faithful traces are much faster because exact skeletons skip difflib. The matcher is the only superlinear part. It is measured in Phase 3.
+- **Errors:** user mistakes (bad path, bad JSON, invalid trace, bad flag) exit `2` with a one-line message and no traceback. Internal bugs keep their traceback.
+- **Portability:** output always uses `\n` internally; Python translates it to the platform's line ending when writing. Golden tests compare captured strings, not bytes on disk. Input is read as bytes and decoded as `utf-8-sig`, never in the platform's default encoding.
+- **Compatibility:** every trace and report has a `"version"` field. v1 reads trace version `1` and refuses unknown versions with a clear message.
