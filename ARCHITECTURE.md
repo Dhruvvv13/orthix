@@ -31,7 +31,7 @@ flowchart LR
     CLI -- 0 / 1 / 2 --> CI
 ```
 
-**Dependency rule:** `extract.py` imports nothing from orthix. `model.py` imports nothing from orthix. `check.py` imports `model` and `extract`. `cli.py` is the only module that touches files, stdout, or `sys.exit`. So every rule is a pure function, tested with in-memory objects.
+**Dependency rule:** `extract.py` imports nothing from orthix. `model.py` imports nothing from orthix. `check.py` imports `model` and `extract`. `model.load_trace` is the only function that opens a file. `cli.py` is the only module that touches argv, stdin, stdout, stderr, or the exit code. So every rule is a pure function, tested with in-memory objects.
 
 ## 2. Components
 
@@ -58,17 +58,17 @@ flowchart LR
 
 ### 4.1 Text normalization (`extract.py`)
 
-- `normalize(s)`: lowercase; replace curly quotes; expand "n't" to " not"; collapse whitespace; strip trailing punctuation.
-- `numbers(s)`: finds numbers with the pattern `\d+(?:,\d{3})*(?:\.\d+)?`, plus an optional `k` or `m` suffix (case-insensitive, not followed by a letter). It removes thousands commas, applies `k`=1e3 and `m`=1e6, and returns a sorted list of floats. A leading `-` counts as a minus sign only when it is not preceded by a digit or letter.
+- `normalize(s)`: replace curly quotes with straight ones; lowercase; expand contractions (`won't`, `can't`, and `shan't` first, then the generic `n't` -> ` not`); collapse whitespace; strip trailing `.!?;:,`.
+- `numbers(s)`: finds numbers with the pattern `\d+(?:,\d{3}(?!\d))*(?:\.\d+)?`, plus an optional `k` or `m` suffix (case-insensitive, not followed by a letter). It removes thousands commas, applies `k`=1e3 and `m`=1e6 using `Decimal` (so `"1.005k"` is exactly `1005.0`; plain float math gives `1004.9999999999999`), and returns a sorted list of floats. A leading `-` counts as a minus sign only when it is not preceded by a digit or letter.
   - `"$1,200"` gives `[1200.0]`.
   - `"1.2k"` gives `[1200.0]`.
   - `"5-10"` gives `[5.0, 10.0]`, a range rather than a negative number.
   - `"1,2"` gives `[1.0, 2.0]`, because a comma joins digits only when exactly three follow it.
   - `"10%"` gives `[10.0]`. The `%` is kept in the skeleton, so `"10%"` vs `"10"` lowers the match score rather than counting as a number change.
   - `"5m"` (five minutes) gives `[5000000.0]`. This is a known false reading, and it is harmless when both sides say `5m`. It's marked `ponytail:`.
-- `NEGATIONS`: `not, no, never, without, avoid, cannot, nor`, plus "don't" and similar after normalization.
-- `is_negated(s)`: true if an odd number of negation tokens appear. An odd count catches "not ... not" double negatives, which is crude. It's marked `ponytail:` with an upgrade path.
-- `skeleton(s)`: normalized text with negation tokens removed and numbers replaced by `#`. `"Do not spend more than $500"` and `"Spend more than $50"` both give `"do spend more than #"`.
+- Negations: the phrase `do/does/did not` (counted once), then `not, no, never, without, avoid, cannot, nor`, each as a whole word. Contractions become these words after normalization (`don't` -> `do not`). Treating `do not` as one phrase is what lets `"Do not email"` and `"Email"` share a skeleton.
+- `is_negated(s)`: true if an odd number of negations appear, so a double negative (`not ... not`) counts as not negated. This is crude, and it misreads scope words such as `unless` and `except`. It's marked `ponytail:` with an upgrade path.
+- `skeleton(s)`: normalized text with negation tokens removed and numbers replaced by `#`. `"Do not spend more than $500"` and `"Spend more than $50"` both give `"spend more than $#"`. Symbols and units (`$`, `%`, `km`) stay in the skeleton.
 
 ### 4.2 Instruction matching
 

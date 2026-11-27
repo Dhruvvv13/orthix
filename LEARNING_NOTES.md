@@ -154,3 +154,158 @@ src/orthix/__init__.py (__version__)                                         ▲
        └──── cli.py reads it for --version
 tests/test_cli.py ── checks both entry points ── run by CI on every push
 ```
+
+---
+
+## Phase 2: Text primitives (`extract.py`)
+
+### 1. Pure functions, and why this module has them
+
+A **pure function** depends only on its arguments and only produces a return value. It reads no files, keeps no global state, and prints nothing. All four functions in `extract.py` are pure:
+
+```python
+>>> skeleton("Do not spend more than $500")
+'spend more than $#'
+```
+
+Because the same input always gives the same output, a test is a single line: input, expected output. That's also why the architecture says `extract.py` imports nothing from orthix. It's the bottom layer, so `check.py` builds on it and nothing it does can break when other modules change.
+
+### 2. Normalization: one canonical form
+
+Agents write the same instruction in many surface forms: `"Don't email."`, `"don’t email"` (curly apostrophe), `"DON'T  EMAIL"`. Comparing raw strings would treat these as different. `normalize` maps them all to `"do not email"`.
+
+**Order matters.** Each step depends on the one before it:
+
+```
+"Don’t email."
+  1. straighten quotes   -> "Don't email."     (otherwise step 3 can't see the apostrophe)
+  2. lowercase           -> "don't email."
+  3. irregular contractions first: won't/can't/shan't
+  4. generic  n't -> " not"  -> "do not email."
+  5. collapse whitespace
+  6. strip trailing .!?;:, -> "do not email"
+```
+
+Why irregular contractions go first: the generic rule on `"won't"` gives `"wo not"`. Handling `won't` → `will not` first avoids that. This is a common pattern: **special cases before the general rule.**
+
+Curly quotes are found with `str.translate`, a single pass over the string using a table built by `str.maketrans`. It's faster and shorter than four `.replace()` calls.
+
+### 3. Regular expressions, read piece by piece
+
+The number pattern looks dense. Here it is one piece at a time:
+
+```python
+_NUMBER_RE = re.compile(
+    r"(?:(?<!\w)-)?\d+(?:,\d{3}(?!\d))*(?:\.\d+)?(?:[km](?![a-z]))?",
+    re.ASCII | re.IGNORECASE,
+)
+```
+
+| Piece | Meaning | Why we need it |
+| --- | --- | --- |
+| `r"..."` | Raw string: backslashes are kept literally | Otherwise Python would interpret `\d` itself before `re` sees it |
+| `(?:...)` | Group **without capturing** | Groups parts for `?` or `*`. Non-capturing keeps `findall` returning whole matches, not group pieces. |
+| `(?<!\w)-` | A `-` **not preceded** by a letter or digit (negative lookbehind) | `"-3"` is minus three, but in `"5-10"` the `-` follows `5`, so it's a range |
+| `\d+` | One or more digits | The integer part |
+| `(?:,\d{3}(?!\d))*` | Zero or more groups of comma + exactly 3 digits, **not followed** by another digit (negative lookahead) | `"1,200"` is 1200, but `"1,2"` and `"1,2345"` are not thousands groups |
+| `(?:\.\d+)?` | Optional decimal part | `"3.50"` |
+| `(?:[km](?![a-z]))?` | Optional `k` or `m`, not followed by a letter | `"1.2k"` is 1200, but `"5km"` is just 5 |
+| `re.IGNORECASE` | Case-insensitive | `"1.2K"` works too |
+| `re.ASCII` | `\d` and `\w` mean ASCII only | Without it, `\d` also matches digits from other scripts (such as Arabic-Indic numerals), which `Decimal` would then have to parse |
+
+**Lookarounds** (`(?<!...)`, `(?!...)`) check what's next to a match without including it in the match. That's how we decide "is this `-` a minus sign?" without swallowing the character before it.
+
+The negation pattern shows **alternation order**:
+
+```python
+_NEGATION_RE = re.compile(r"\b(?:(?:do|does|did)\s+not|not|no|never|...)\b")
+```
+
+`|` tries alternatives left to right and takes the first that matches. `do not` must come before `not`; otherwise `not` would match alone and leave `do` behind. `\b` is a **word boundary**, so `not` doesn't match inside `"Notify"` or `"cannot"`. A test pins that: `is_negated("Notify the team")` is `False`.
+
+Two ways we use a compiled pattern:
+- `findall(s)` returns every match, which is how `numbers` and `is_negated` count.
+- `sub(repl, s)` replaces every match, which is how `skeleton` puts `#` in place of each number.
+
+### 4. Why `Decimal` and not `float`
+
+Floats are binary fractions, and most decimal numbers can't be stored exactly:
+
+```python
+>>> float("1.005") * 1000
+1004.9999999999999
+>>> from decimal import Decimal
+>>> float(Decimal("1.005") * 1000)
+1005.0
+```
+
+`Decimal("1.005")` is built from the **string**, so it holds exactly 1.005, and multiplying by 1000 is exact. We convert to `float` only at the end. The bug would have mattered in reports: "budget: 1005 -> 1004.9999999999999" looks like a change that never happened. (Our first test example, `1.1m`, happens to come out exact in float. The mutation check below caught that, and the test now uses `1.005k`.)
+
+### 5. The skeleton idea
+
+The key design idea in orthix is **separating what an instruction is about from what it says.**
+
+```
+"Do not spend more than $500"  --skeleton-->  "spend more than $#"
+"Spend more than $50"          --skeleton-->  "spend more than $#"
+```
+
+Same skeleton, so Phase 3 pairs them up as the same instruction. Then `is_negated` and `numbers` compare the details: one is negated and one isn't (`polarity_flip`), and 500 vs 50 (`number_changed`). Without skeletons, a flipped instruction would look like a *different* instruction, and orthix would report a vague "lost" plus "added" instead of the precise "flipped".
+
+Symbols and units (`$`, `%`, `km`) are kept on purpose, because "10%" and "10" are not the same instruction.
+
+### 6. Heuristics, honestly labeled
+
+Some rules here are deliberately simple and wrong in known cases:
+
+| Input | Result | Why accepted for now |
+| --- | --- | --- |
+| `"5m"` (minutes) | 5,000,000 | Harmless when both sides say `5m`, because only *changes* are reported |
+| `"v2"` | `[2.0]` | Same reason |
+| `"not ... not"` | not negated | A double negative is usually positive |
+| `"unless approved"` | not negated | Real scope analysis needs a parser |
+
+Each has a `ponytail:` comment in the code (the shortcut, its limit, and when to upgrade), and a test that **pins** the current behavior, so a change to it is a deliberate decision rather than an accident.
+
+### 7. Table-driven tests with `subTest`
+
+```python
+cases = [("$1,200", [1200.0]), ("1.2k", [1200.0]), ...]
+for text, expected in cases:
+    with self.subTest(text=text):
+        self.assertEqual(numbers(text), expected)
+```
+
+Adding an edge case is one line. `subTest` makes each case report on its own: if two fail, you see both, labeled with their input, instead of the loop stopping at the first.
+
+### 8. Mutation testing: checking the tests themselves
+
+All 10 tests passed on the first run. That's good, but it doesn't prove the tests can *detect* bugs. So we broke the code deliberately, one change at a time, and checked that the tests failed:
+
+| Mutation | Caught? |
+| --- | --- |
+| Remove the minus-sign lookbehind | Yes |
+| Remove the `do not` phrase | Yes (3 failures) |
+| Use float instead of Decimal | **No**, at first. The test used `1.1m`, which float handles exactly. Fixed with `1.005k`, and now caught. |
+| Remove irregular contractions, suffix guard, comma guard, odd-count rule, quote straightening, punctuation strip, or negation removal | Yes |
+
+A test suite is only as good as the bugs it catches. This took two minutes and found a real gap.
+
+### 9. A practical lesson in text encoding
+
+The first mutation script crashed with `UnicodeDecodeError: 'charmap' codec`. On Windows, `Path.read_text()` with no `encoding` uses the legacy cp1252 code page, not UTF-8. Two habits follow, and orthix applies both:
+- **Always pass `encoding="utf-8"`** (or read bytes and decode yourself, which Phase 4 will do with `utf-8-sig`).
+- **Keep source files ASCII.** The curly quotes are written as `\uXXXX` escapes in the code, so they're unambiguous in any editor and in code review.
+
+### How the pieces fit together
+
+```
+instruction text
+     │
+     ▼
+normalize ──► "do not spend more than $500"
+     │
+     ├── skeleton ──► "spend more than $#"   (used to PAIR instructions, Phase 3)
+     ├── is_negated ─► True                  (compared within a pair -> polarity_flip)
+     └── numbers ───► [500.0]                (compared within a pair -> number_changed)
+```
