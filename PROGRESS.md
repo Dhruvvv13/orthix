@@ -179,6 +179,10 @@ Each of these stops a wrong result that would otherwise go unreported:
 - **"Done when" check:** each rule's message was changed one at a time (10 edits, one per kind; for `added_value`, its severity). The golden test failed for all 10.
 - A CRLF copy of the expected file still passes, which protects Windows checkouts.
 
+**Docs (separate commit, at your request)**
+- `PROJECT_GUIDE.md` (new): the whole project in one document. It covers the problem, how orthix works end to end, the ten finding kinds, a walk-through of the example, a code map, each phase and why it was built that way, design trade-offs, quality checks, problems found, limitations, next steps, likely viva questions, and a glossary. Every command and number in it was checked against the code.
+- `LEARNING_NOTES.md`: Phase 3 to 6 sections added (matching and difflib, branch and bound, measuring performance, the stale `.pyc` trap, the trust boundary, `json` pitfalls, mocking, argparse, stdout/stderr, encodings, golden tests, line endings), plus a summary table of the techniques.
+
 **Notes**
 - The mutation scripts restored files with CRLF line endings on Windows. That is harmless, because `.gitattributes` stores LF and `git ls-files --eol` confirms `i/lf` for every file. A shell `grep $'\r'` check briefly suggested otherwise: in Git Bash on Windows that check is unreliable, so use `git ls-files --eol` instead.
 
