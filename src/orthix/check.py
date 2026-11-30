@@ -9,6 +9,13 @@ from difflib import SequenceMatcher
 from orthix.extract import is_negated, numbers, skeleton
 from orthix.model import ERROR, INFO, WARNING, Finding, Handoff, Trace, Value
 
+# Every finding kind, in rule-catalog order (ARCHITECTURE 4.3).
+KINDS = (
+    "lost_instruction", "polarity_flip", "number_changed", "added_instruction",
+    "missing_value", "changed_value", "added_value",
+    "missing_task", "status_changed", "unsupported_done",
+)
+
 
 def _score(a: str, b: str) -> float:
     """Similarity of two skeletons in [0, 1]. The one place a semantic matcher would plug in."""

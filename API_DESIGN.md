@@ -73,9 +73,13 @@ h1  planner -> researcher
 - Header format: `orthix: run {run_id} | {n} handoff(s) | {k} finding(s) ({counts})`. Counts list only non-zero severities, in the order error, warning, info.
 - Handoffs with no findings are left out of the text report. A clean trace prints `orthix: run demo-1 | 1 handoff | no findings`.
 - Severity and kind columns are padded for alignment. There is no color in v1. Long instruction text is shown in full (no truncation), because a cut-off instruction hides the very change being reported.
-- With several traces, reports are separated by a blank line.
+- With several traces, reports are separated by a blank line. Within a report, each handoff block is preceded by a blank line.
+- The severity column is padded to 7 characters (`warning`). The kind column is padded to the longest kind in that report.
+- Output encoding: when output is redirected, Windows writes in the legacy code page (for example cp1252), which cannot encode text such as the rupee sign. The text report escapes such characters (`\u20b9`) instead of crashing. JSON output is always pure ASCII, which is lossless, so it never has this problem.
 
 ### Error output (stderr, exit 2)
+
+Usage errors (an unknown `--ignore` kind, `--threshold` outside (0, 1], `-` given twice, a missing `TRACE`) come from argparse: a usage line, then `orthix: error: ...`. Input errors print one line and nothing else:
 
 ```
 orthix: error: trace.json: line 4 column 12: Expecting ',' delimiter

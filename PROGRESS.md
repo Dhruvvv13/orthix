@@ -8,7 +8,7 @@ Plan: [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). Each phase stops for app
 | 2. `extract.py` | Approved | `phase 2` |
 | 3. `check_handoff` | Approved | `phase 3` |
 | 4. `load_trace` / `parse_trace` / `check_trace` | Approved | `phase 4` |
-| 5. CLI report, JSON, exit codes | Not started | |
+| 5. CLI report, JSON, exit codes | Done, awaiting approval | `phase 5` |
 | 6. Example trace and golden test | Not started | |
 | 7. README and release check | Not started | |
 
@@ -128,7 +128,38 @@ Each of these stops a wrong result that would otherwise go unreported:
 - `model.py` imports nothing from orthix. All source and test files are ASCII only.
 
 **Resolved after approval**
+- CI on Python 3.14 (Linux) failed `test_deep_nesting_is_an_error_not_a_crash`. With Linux's 8 MB stack, 3.14 parses 100,000-deep JSON without `RecursionError`, so the trace failed validation instead (`expected object, got array`). That is still a clean `TraceError`, so the behavior was right but the test was not. Fixed in commit `fix: deep-nesting test on Python 3.14 (Linux)`: the real input now only has to raise `TraceError`, and the `RecursionError` branch is tested directly with a mock. Verified locally on 3.12 and 3.14, and in CI on all 6 jobs.
 - CI: `actions/checkout` and `actions/setup-python` bumped from v4/v5 to v7, ending the Node 20 deprecation warning.
+
+## Phase 5: CLI report, JSON, exit codes (2026-11-30)
+
+**Built**
+- `src/orthix/cli.py`: the full CLI contract from API_DESIGN section 2:
+  - one or more `TRACE` paths, with `-` for stdin (at most once, read as bytes so a BOM is handled);
+  - `--json` (JSON Lines, compact, ASCII only);
+  - `--fail-on {error,warning,info}`;
+  - `--threshold` (checked to be in (0, 1], which also rejects `nan`);
+  - `--ignore KIND` (repeatable; argparse rejects unknown kinds).
+  - Every trace is loaded and validated before any is checked, so a bad later file prints only its error. Exit codes are `0`/`1`/`2`, and there is no traceback for any user error.
+  - `render_text` and `render_json` are pure functions.
+- `src/orthix/check.py`: `KINDS`, every finding kind in catalog order. It is used by `--ignore`.
+- `tests/test_cli.py`: 27 tests (the 2 from Phase 1 are kept):
+  - the API_DESIGN example compared exactly;
+  - the clean trace, plurals, the empty trace, clean handoffs left out, several traces, and long text not truncated;
+  - the JSON format, JSON Lines, and ASCII-only JSON;
+  - each flag, and stdin with and without a BOM;
+  - each usage and input error with its exact stderr line, and no partial report when a later file is bad;
+  - a subprocess run under `PYTHONIOENCODING=cp1252`.
+
+**Decisions (documented in API_DESIGN section 2)**
+- Usage errors go through argparse, so they look like argparse's own errors: a usage line, then `orthix: error: ...`, exit 2.
+- The kind column is padded to the longest kind in the report; the severity column is a fixed 7 characters. Each handoff block is preceded by a blank line.
+- Encoding: when output is redirected on Windows, Python writes in the legacy code page. Printing the rupee sign would then raise `UnicodeEncodeError` halfway through a report. The text report now escapes what the code page cannot show, and JSON is always ASCII, which is lossless.
+
+**Verified**
+- `python -m unittest discover -s tests`: 97 tests OK (27 CLI + 8 extract + 39 check + 23 model) on Python 3.12, and on 3.14 locally.
+- **Mutation check:** 20 deliberate bugs in `cli.py` (ignore not applied, `>` instead of `>=` for `--fail-on`, threshold not passed through, encoding guard removed, errors sent to stdout, JSON pretty-printed or non-ASCII, `from`/`to` swapped, zero counts shown, clean handoffs listed, and others). All were caught on the first run.
+- Only `cli.py` and `__main__.py` touch stdio or argv (checked with grep). All files are ASCII only.
 
 ## Open items carried forward
 - Verify that the `orthix` name is free on PyPI before Phase 7.
