@@ -7,7 +7,7 @@ import json
 from difflib import SequenceMatcher
 
 from orthix.extract import is_negated, numbers, skeleton
-from orthix.model import ERROR, INFO, WARNING, Finding, Handoff, Value
+from orthix.model import ERROR, INFO, WARNING, Finding, Handoff, Trace, Value
 
 
 def _score(a: str, b: str) -> float:
@@ -87,10 +87,20 @@ def _show(value: Value) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def check_handoff(handoff: Handoff, *, threshold: float = 0.8) -> list[Finding]:
-    """All findings for one handoff, in rule-catalog order, then item order."""
+def _check_threshold(threshold: float) -> None:
     if not 0 < threshold <= 1:
         raise ValueError(f"threshold must be in (0, 1], got {threshold!r}")
+
+
+def check_trace(trace: Trace, *, threshold: float = 0.8) -> list[Finding]:
+    """All findings for every handoff, in handoff order."""
+    _check_threshold(threshold)  # even with no handoffs, so a bad value never passes silently
+    return [f for h in trace.handoffs for f in check_handoff(h, threshold=threshold)]
+
+
+def check_handoff(handoff: Handoff, *, threshold: float = 0.8) -> list[Finding]:
+    """All findings for one handoff, in rule-catalog order, then item order."""
+    _check_threshold(threshold)
 
     hid = handoff.id
     sent, recv = handoff.sent, handoff.received

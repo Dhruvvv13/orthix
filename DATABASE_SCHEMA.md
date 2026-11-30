@@ -72,6 +72,14 @@ v1 has **no database**. A trace file is the input record and the report is the o
 - Unknown fields are **rejected**, so a typo such as `"instruction"` fails loudly instead of silently checking nothing. This rule is what keeps a misspelled field from giving a false "clean" report.
 - Booleans are not numbers: `true` in `values` is compared as a boolean, never as `1`.
 - Every error message names its path, for example `handoffs[0].received.tasks[0].status: "finished" is not one of pending, in_progress, done, failed`.
+- `version` is checked first, and must be the integer `1` (not `"1"`, `1.0`, or `true`). A newer trace may carry fields this version doesn't know, so it gets a version error rather than an unknown-field error.
+- Handoff ids are unique within the trace. Required strings (`id`, `from`, `to`, task `id` and `status`, each instruction, each evidence item) must be non-empty after trimming. `run_id` and `title` may be empty.
+- Three rules beyond the field tables. Each one stops a wrong result that would otherwise go unreported:
+  - **No `NaN` or `Infinity`** in `values`. Python's `json` accepts them, and because `NaN != NaN`, an unchanged value would be reported as `changed_value`.
+  - **No duplicate keys** in any JSON object. `json` silently keeps the last one, so `{"budget": 500, "budget": 50}` would hide a change.
+  - **No empty evidence strings.** `"evidence": [""]` would otherwise satisfy `unsupported_done`.
+- Input is read as bytes and decoded as UTF-8, with or without a BOM. Invalid UTF-8, malformed JSON (reported as `line L column C`), and nesting deep enough to exhaust Python's recursion limit all raise `TraceError`, never a traceback.
+- Error format: `{source}: {path}: {message}`. Empty parts are skipped, so for example an error at the root has no path.
 
 ### In-memory model (`model.py`)
 

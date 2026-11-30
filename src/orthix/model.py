@@ -1,10 +1,15 @@
-"""The in-memory trace model: frozen dataclasses for traces, handoffs, and findings.
+"""The trace model: frozen dataclasses, plus parsing and validation of trace JSON.
 
-This module imports nothing from orthix. Parsing and validation of trace JSON
-arrive in Phase 4; until then these types are built directly in code.
+This is the trust boundary: nothing reaches the rules until it has passed
+`parse_trace`. This module imports nothing from orthix, and `load_trace` is
+the only function in orthix that opens a file.
 """
 
+import json
+import math
+import os
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 ERROR = "error"
@@ -62,3 +67,208 @@ class Finding:
             "message": self.message,
             "detail": dict(self.detail),
         }
+
+
+# --- Parsing and validation (DATABASE_SCHEMA section 1) ---------------------
+
+TRACE_VERSION = 1
+STATUSES = ("pending", "in_progress", "done", "failed")
+
+
+class TraceError(ValueError):
+    """An invalid trace. `str(e)` is "source: path: message", skipping empty parts."""
+
+    def __init__(self, message: str, path: str = "", source: str = "<memory>") -> None:
+        super().__init__(message)
+        self.message, self.path, self.source = message, path, source
+
+    def __str__(self) -> str:
+        return ": ".join(part for part in (self.source, self.path, self.message) if part)
+
+
+def load_trace(path: str | os.PathLike) -> Trace:
+    """Read and validate a trace file. Raises TraceError, or OSError for file problems."""
+    source = os.fspath(path)
+    with open(path, "rb") as fh:
+        data = fh.read()
+    return _parse_bytes(data, source)
+
+
+def parse_trace(obj: Any, source: str = "<memory>") -> Trace:
+    """Validate an already-parsed trace. `run_id` defaults to the stem of `source`."""
+    try:
+        return _trace(obj, Path(source).stem)
+    except TraceError as e:
+        e.source = source
+        raise
+
+
+def _parse_bytes(data: bytes, source: str) -> Trace:
+    """Decode (UTF-8, with or without a BOM), parse JSON, and validate."""
+    try:
+        text = data.decode("utf-8-sig")  # PowerShell 5.1 writes a BOM when redirecting
+    except UnicodeDecodeError as e:
+        raise TraceError(f"not valid UTF-8 (byte 0x{data[e.start]:02x} at offset {e.start})",
+                         source=source) from None
+    try:
+        obj = json.loads(text, object_pairs_hook=_no_duplicate_keys)
+    except json.JSONDecodeError as e:
+        raise TraceError(e.msg, f"line {e.lineno} column {e.colno}", source) from None
+    except RecursionError:
+        raise TraceError("JSON is nested too deeply", source=source) from None
+    except TraceError as e:
+        e.source = source
+        raise
+    return parse_trace(obj, source)
+
+
+def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    # json.loads keeps the last of two equal keys, so {"a": 500, "a": 50} would hide a change.
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise TraceError(f"duplicate key {json.dumps(key)} in a JSON object")
+        obj[key] = value
+    return obj
+
+
+def _type(value: Any) -> str:
+    """The JSON name of a value's type, so messages speak the trace author's language."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):  # before int: bool is a subclass of int
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "array"
+    if isinstance(value, dict):
+        return "object"
+    return type(value).__name__
+
+
+def _join(path: str, key: str) -> str:
+    return f"{path}.{key}" if path else key
+
+
+def _expect(value: Any, kind: str, path: str) -> Any:
+    if _type(value) != kind:
+        raise TraceError(f"expected {kind}, got {_type(value)}", path)
+    return value
+
+
+def _fields(obj: Any, path: str, fields: tuple[str, ...], required: tuple[str, ...]) -> None:
+    """`obj` is an object with only known fields and every required one present."""
+    _expect(obj, "object", path)
+    for key in obj:
+        if key not in fields:
+            raise TraceError(f"unknown field (expected one of: {', '.join(fields)})",
+                             _join(path, key))
+    for key in required:
+        if key not in obj:
+            raise TraceError("required field is missing", _join(path, key))
+
+
+def _string(value: Any, path: str, *, nonempty: bool = True) -> str:
+    _expect(value, "string", path)
+    if nonempty and not value.strip():
+        raise TraceError("must not be empty", path)
+    return value
+
+
+def _strings(obj: dict, key: str, path: str) -> tuple[str, ...]:
+    path = _join(path, key)
+    items = _expect(obj.get(key, []), "array", path)
+    return tuple(_string(item, f"{path}[{i}]") for i, item in enumerate(items))
+
+
+def _trace(obj: Any, default_run_id: str) -> Trace:
+    _expect(obj, "object", "")
+    # Version first: a newer trace may legitimately carry fields this version does not know.
+    if "version" not in obj:
+        raise TraceError("required field is missing", "version")
+    version = obj["version"]
+    if type(version) is not int:
+        raise TraceError(f"expected integer, got {json.dumps(version)}", "version")
+    if version != TRACE_VERSION:
+        raise TraceError(f"unsupported version {version} "
+                         f"(this orthix reads version {TRACE_VERSION})", "version")
+    _fields(obj, "", ("version", "run_id", "handoffs"), ("version", "handoffs"))
+
+    run_id = (_string(obj["run_id"], "run_id", nonempty=False)
+              if "run_id" in obj else default_run_id)
+    handoffs = _expect(obj["handoffs"], "array", "handoffs")
+
+    parsed: list[Handoff] = []
+    seen: set[str] = set()
+    for i, item in enumerate(handoffs):
+        handoff = _handoff(item, f"handoffs[{i}]")
+        if handoff.id in seen:
+            raise TraceError(f"duplicate id {json.dumps(handoff.id)}", f"handoffs[{i}].id")
+        seen.add(handoff.id)
+        parsed.append(handoff)
+    return Trace(version, run_id, tuple(parsed))
+
+
+def _handoff(obj: Any, path: str) -> Handoff:
+    fields = ("id", "from", "to", "sent", "received")
+    _fields(obj, path, fields, fields)
+    return Handoff(
+        id=_string(obj["id"], _join(path, "id")),
+        from_agent=_string(obj["from"], _join(path, "from")),
+        to_agent=_string(obj["to"], _join(path, "to")),
+        sent=_payload(obj["sent"], _join(path, "sent")),
+        received=_payload(obj["received"], _join(path, "received")),
+    )
+
+
+def _payload(obj: Any, path: str) -> Payload:
+    _fields(obj, path, ("instructions", "values", "tasks"), ())
+    return Payload(
+        instructions=_strings(obj, "instructions", path),
+        values=_values(obj.get("values", {}), _join(path, "values")),
+        tasks=_tasks(obj.get("tasks", []), _join(path, "tasks")),
+    )
+
+
+def _values(obj: Any, path: str) -> dict[str, Value]:
+    _expect(obj, "object", path)
+    values: dict[str, Value] = {}
+    for key, value in obj.items():
+        if not isinstance(key, str):  # only possible for traces built in memory
+            raise TraceError(f"keys must be strings, got {_type(key)}", path)
+        key_path = f"{path}.{key}"
+        if value is None:
+            raise TraceError("null is not allowed", key_path)
+        if _type(value) not in ("number", "string", "boolean"):
+            raise TraceError(f"expected number, string, or boolean, got {_type(value)}",
+                             key_path)
+        if isinstance(value, float) and not math.isfinite(value):
+            # NaN != NaN, so an unchanged NaN would be reported as changed_value.
+            raise TraceError(f"{value} is not allowed", key_path)
+        values[key] = value
+    return values
+
+
+def _tasks(items: Any, path: str) -> tuple[Task, ...]:
+    _expect(items, "array", path)
+    tasks: list[Task] = []
+    seen: set[str] = set()
+    for i, obj in enumerate(items):
+        task_path = f"{path}[{i}]"
+        _fields(obj, task_path, ("id", "title", "status", "evidence"), ("id", "status"))
+        task_id = _string(obj["id"], _join(task_path, "id"))
+        if task_id in seen:
+            raise TraceError(f"duplicate id {json.dumps(task_id)}", _join(task_path, "id"))
+        seen.add(task_id)
+        status = _string(obj["status"], _join(task_path, "status"))
+        if status not in STATUSES:
+            raise TraceError(f"{json.dumps(status)} is not one of {', '.join(STATUSES)}",
+                             _join(task_path, "status"))
+        title = _string(obj.get("title", ""), _join(task_path, "title"), nonempty=False)
+        # Evidence items must be non-empty: [""] would otherwise pass unsupported_done.
+        evidence = _strings(obj, "evidence", task_path)
+        tasks.append(Task(task_id, status, title, evidence))
+    return tuple(tasks)

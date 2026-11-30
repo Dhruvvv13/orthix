@@ -7,7 +7,7 @@ Plan: [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). Each phase stops for app
 | 1. Skeleton and packaging | Approved | `phase 1` |
 | 2. `extract.py` | Approved | `phase 2` |
 | 3. `check_handoff` | Approved | `phase 3` |
-| 4. `load_trace` / `parse_trace` / `check_trace` | Not started | |
+| 4. `load_trace` / `parse_trace` / `check_trace` | Done, awaiting approval | `phase 4` |
 | 5. CLI report, JSON, exit codes | Not started | |
 | 6. Example trace and golden test | Not started | |
 | 7. README and release check | Not started | |
@@ -30,8 +30,8 @@ Plan: [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). Each phase stops for app
 - Installed metadata: `Requires:` empty, `License-Expression: MIT`.
 - `pip wheel . --no-deps` builds `orthix-0.1.0.dev0-py3-none-any.whl`.
 
-**Not verified yet**
-- CI on GitHub: the repo has no remote and nothing has been pushed.
+**Verified later**
+- CI on GitHub: phases 1 to 3 were pushed on 2026-11-30, and the run on `phase 3` passed all 6 jobs (Ubuntu 3.11, 3.12, 3.13, 3.14, newest; Windows 3.12).
 
 **Resolved after approval (in the `phase 2` commit)**
 - Added `.gitattributes` (`* text=auto eol=lf`) so git stores LF and checks out LF on Windows too. This protects the Phase 6 golden test.
@@ -99,5 +99,34 @@ Measured: 100 handoffs, each with 20 sent and 20 received instructions of about 
 **Doc corrections**
 - ARCHITECTURE §4.2: the cost paragraph now gives the measured numbers and the branch-and-bound closest search.
 
+## Phase 4: `load_trace`, `parse_trace`, `check_trace` (2026-11-30)
+
+**Built**
+- `src/orthix/model.py`:
+  - `TraceError(ValueError)` with `.message`, `.path` and `.source`. `str(e)` is `source: path: message`.
+  - `parse_trace(obj, source)` validates everything in DATABASE_SCHEMA section 1. `run_id` defaults to the stem of `source`.
+  - `load_trace(path)` reads bytes and decodes UTF-8 with or without a BOM. It is still the only function that opens a file.
+  - `_parse_bytes`, private, is ready for stdin in Phase 5.
+- `src/orthix/check.py`: `check_trace(trace, threshold=...)` runs every handoff in order. It validates `threshold` even when the trace has no handoffs.
+- `src/orthix/__init__.py`: the full public API from API_DESIGN section 1.
+- `tests/test_model.py`: 22 tests:
+  - One table of 40 invalid-trace cases. Each asserts the exact `path` and `message`, and the base trace is itself checked to be valid.
+  - Loading: BOM, non-ASCII text, bad JSON with line and column, invalid UTF-8, duplicate keys, a `NaN` literal, deep nesting, a missing file.
+  - The schema example round-trips to the expected `Trace` and gives exactly the 4 findings shown in API_DESIGN section 2.
+
+**Added beyond the schema (documented in DATABASE_SCHEMA section 1)**
+Each of these stops a wrong result that would otherwise go unreported:
+- `NaN`/`Infinity` in `values` are rejected. `NaN != NaN`, so an identical trace would report `changed_value`.
+- Duplicate JSON keys are rejected. `json` keeps the last one silently.
+- Empty evidence strings are rejected. `[""]` would satisfy `unsupported_done`.
+- JSON nested deeply enough to raise `RecursionError` becomes a `TraceError`, not a traceback.
+
+**Verified**
+- `python -m unittest discover -s tests`: 71 tests OK (2 CLI + 8 extract + 39 check + 22 model).
+- **Mutation check:** 20 deliberate bugs in `model.py` and `check_trace` (validation skipped, BOM rejected, duplicate keys allowed, source not attached, the last handoff dropped, and others). All were caught. The first run missed one: booleans reported as "number" in error messages. A test case was added.
+- The Phase 3 mutation suite was re-run: 16 of 16 still caught.
+- `model.py` imports nothing from orthix. All source and test files are ASCII only.
+
 ## Open items carried forward
 - Verify that the `orthix` name is free on PyPI before Phase 7.
+- CI warns that `actions/checkout@v4` and `actions/setup-python@v5` run on deprecated Node 20. Bump both to their current major versions (a small change to `ci.yml`).
