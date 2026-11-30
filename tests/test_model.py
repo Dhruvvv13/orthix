@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from orthix import (
     Handoff, Payload, Task, Trace, TraceError, check_trace, load_trace, parse_trace,
@@ -260,7 +261,13 @@ class LoadTraceTest(unittest.TestCase):
                          ("handoffs[0].sent.values.budget_usd", "nan is not allowed"))
 
     def test_deep_nesting_is_an_error_not_a_crash(self):
-        e = self.error(b"[" * 100_000 + b"]" * 100_000)
+        # Whether json.loads overflows depends on the platform's stack size (Python 3.14
+        # on Linux parses this; on Windows it does not). Either way: a TraceError.
+        self.error(b"[" * 100_000 + b"]" * 100_000)
+
+    def test_recursion_error_becomes_trace_error(self):
+        with mock.patch("orthix.model.json.loads", side_effect=RecursionError):
+            e = self.error(b"[]")
         self.assertEqual(e.message, "JSON is nested too deeply")
 
     def test_schema_error_carries_file_source(self):
