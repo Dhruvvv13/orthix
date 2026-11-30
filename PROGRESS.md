@@ -8,7 +8,7 @@ Plan: [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). Each phase stops for app
 | 2. `extract.py` | Approved | `phase 2` |
 | 3. `check_handoff` | Approved | `phase 3` |
 | 4. `load_trace` / `parse_trace` / `check_trace` | Approved | `phase 4` |
-| 5. CLI report, JSON, exit codes | Done, awaiting approval | `phase 5` |
+| 5. CLI report, JSON, exit codes | Approved | `phase 5` |
 | 6. Example trace and golden test | Not started | |
 | 7. README and release check | Not started | |
 
