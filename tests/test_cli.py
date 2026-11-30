@@ -9,9 +9,14 @@ import tempfile
 import unittest
 from unittest import mock
 
-from orthix import __version__
+from orthix import __version__, check_trace, load_trace
+from orthix.check import KINDS
 from orthix.cli import main
 from test_model import VALID
+
+EXAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "examples")
+EXAMPLE_TRACE = os.path.join(EXAMPLES, "trace.json")
+EXAMPLE_EXPECTED = os.path.join(EXAMPLES, "trace.expected.txt")
 
 EXPECTED_TEXT = """\
 orthix: run demo-1 | 1 handoff | 4 findings (3 error, 1 warning)
@@ -238,6 +243,23 @@ class InputErrorTest(CliTestCase):
         code, out, err = run(good, bad)
         self.assertEqual((code, out), (2, ""))
         self.assertTrue(err.startswith(f"orthix: error: {bad}: "))
+
+
+class GoldenTest(unittest.TestCase):
+    """examples/trace.json is the README example; its report must not drift."""
+
+    def test_report_matches_expected_file_exactly(self):
+        # Text mode reads with universal newlines, so a CRLF checkout still compares equal.
+        with open(EXAMPLE_EXPECTED, encoding="utf-8") as fh:
+            expected = fh.read()
+        self.assertEqual(run(EXAMPLE_TRACE), (1, expected, ""))
+
+    def test_example_covers_every_kind_and_a_clean_handoff(self):
+        trace = load_trace(EXAMPLE_TRACE)
+        findings = check_trace(trace)
+        self.assertEqual(sorted(f.kind for f in findings), sorted(KINDS))
+        self.assertIn("h4", {h.id for h in trace.handoffs})
+        self.assertNotIn("h4", {f.handoff_id for f in findings})
 
 
 class EncodingTest(CliTestCase):
