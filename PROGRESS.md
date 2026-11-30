@@ -7,7 +7,7 @@ Plan: [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). Each phase stops for app
 | 1. Skeleton and packaging | Approved | `phase 1` |
 | 2. `extract.py` | Approved | `phase 2` |
 | 3. `check_handoff` | Approved | `phase 3` |
-| 4. `load_trace` / `parse_trace` / `check_trace` | Done, awaiting approval | `phase 4` |
+| 4. `load_trace` / `parse_trace` / `check_trace` | Approved | `phase 4` |
 | 5. CLI report, JSON, exit codes | Not started | |
 | 6. Example trace and golden test | Not started | |
 | 7. README and release check | Not started | |
@@ -127,6 +127,8 @@ Each of these stops a wrong result that would otherwise go unreported:
 - The Phase 3 mutation suite was re-run: 16 of 16 still caught.
 - `model.py` imports nothing from orthix. All source and test files are ASCII only.
 
+**Resolved after approval**
+- CI: `actions/checkout` and `actions/setup-python` bumped from v4/v5 to v7, ending the Node 20 deprecation warning.
+
 ## Open items carried forward
 - Verify that the `orthix` name is free on PyPI before Phase 7.
-- CI warns that `actions/checkout@v4` and `actions/setup-python@v5` run on deprecated Node 20. Bump both to their current major versions (a small change to `ci.yml`).
