@@ -78,7 +78,7 @@ flowchart LR
 4. Greedy one-to-one assignment: take the highest-scoring pair, remove both, and repeat while the score is at least `threshold` (default `0.8`). Ties are broken by sent index, then received index, so output is deterministic.
 5. Matched pairs go to the rules below. Leftover sent instructions are lost. Leftover received instructions are added.
 
-**Cost:** one full `ratio()` takes about 40 µs on a typical instruction (measured on Python 3.12). Worst case per handoff is n·m ratios, so 20 × 20 unmatched instructions is about 16 ms. That fits the performance target in §7. Marked `ponytail:` with an upgrade path (a token-index prefilter) if real traces exceed it.
+**Cost:** one full `ratio()` takes 110 to 580 µs on an 80-character skeleton (measured in Phase 3 on Python 3.12, Windows 11; earlier estimate: 40 µs). Worst case per handoff is n·m ratios, so 20 × 20 unmatched instructions is about 45 to 230 ms, which misses the §7 target for 100 such handoffs (see PROGRESS, Phase 3). The `best_candidate` of each lost instruction reuses the matcher's scores and finds the rest by branch and bound on `quick_ratio()`, which returns the same answer as scoring every candidate. Marked `ponytail:` with an upgrade path (a token-index prefilter, or word-level matching).
 
 ### 4.3 Rule catalog
 
@@ -138,7 +138,7 @@ flowchart TB
 
 - **Determinism:** no randomness, no clock, no network. The same trace gives the same output.
 - **Security:** traces may hold sensitive data. orthix reads only the paths it's given, never writes files, never makes network calls, and never evaluates trace content. JSON is parsed with `json.loads` only.
-- **Performance:** target under 2 s for 100 handoffs with up to 20 instructions per side, even if none match exactly (the worst case). Faithful traces are much faster because exact skeletons skip difflib. The matcher is the only superlinear part. It is measured in Phase 3.
+- **Performance:** target under 2 s for 100 handoffs with up to 20 instructions per side when the handoffs are mostly faithful (measured: about 0.1 s, because exact skeletons skip difflib). Adversarial traces, where 20 or more instructions per side match nothing yet look alike, can take about 10 s for 100 handoffs. That is accepted: such a trace is badly broken and its report is long anyway. The matcher is the only superlinear part. If real traces hit the slow case, the upgrade path is a token-index prefilter, then word-level matching tuned against the L4 golden set (see PROGRESS, Phase 3).
 - **Errors:** user mistakes (bad path, bad JSON, invalid trace, bad flag) exit `2` with a one-line message and no traceback. Internal bugs keep their traceback.
 - **Portability:** output always uses `\n` internally; Python translates it to the platform's line ending when writing. Golden tests compare captured strings, not bytes on disk. Input is read as bytes and decoded as `utf-8-sig`, never in the platform's default encoding.
 - **Compatibility:** every trace and report has a `"version"` field. v1 reads trace version `1` and refuses unknown versions with a clear message.

@@ -5,8 +5,8 @@ Plan: [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). Each phase stops for app
 | Phase | Status | Commit |
 | --- | --- | --- |
 | 1. Skeleton and packaging | Approved | `phase 1` |
-| 2. `extract.py` | Done, awaiting approval | `phase 2` |
-| 3. `check_handoff` | Not started | |
+| 2. `extract.py` | Approved | `phase 2` |
+| 3. `check_handoff` | Approved | `phase 3` |
 | 4. `load_trace` / `parse_trace` / `check_trace` | Not started | |
 | 5. CLI report, JSON, exit codes | Not started | |
 | 6. Example trace and golden test | Not started | |
@@ -56,6 +56,48 @@ Plan: [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). Each phase stops for app
 
 **Known limitations (documented, tested to pin behavior)**
 - `"5m"` reads as 5 million; `"v2"` reads as 2; scope words (`unless`, `except`) are not negations; number words (`three`) are not numbers.
+
+## Phase 3: `check_handoff` (2026-11-30)
+
+**Built**
+- `src/orthix/model.py`: frozen dataclasses `Trace`, `Handoff`, `Payload`, `Task`, `Finding` (with `to_dict()`), and the constants `ERROR`, `WARNING`, `INFO`. Definitions only. Parsing and `TraceError` arrive in Phase 4. Imports nothing from orthix.
+- `src/orthix/check.py`:
+  - `_match`: pairs exact skeletons first, then applies the `real_quick_ratio`/`quick_ratio` prefilter, then makes greedy one-to-one assignments (best score first; ties broken by sent index, then received index).
+  - `_closest`: finds the `best_candidate` for each lost instruction by branch and bound. It reuses scores the matcher has already computed and returns exactly what scoring every candidate would.
+  - `check_handoff`: runs all ten rules in ARCHITECTURE §4.3 catalog order, with the message templates from API_DESIGN §3, and validates `threshold`.
+- `src/orthix/__init__.py`: re-exports `check_handoff`, the model types, and the severity constants.
+- `tests/test_check.py`: 39 tests. Each finding kind has one test that fires it and one near-miss that must not fire. Covered near-misses include a faithful rewording above the threshold, `Never` vs `Do not`, `$1,200` vs `$1.2k`, `500` vs `500.0`, and a task matched by id with a different title. Further tests cover rule-catalog order, determinism, booleans vs numbers, strings vs numbers, the threshold boundary, the greedy tie rules, and two seeded randomized equivalence tests (branch and bound vs brute force).
+
+**Verified**
+- `python -m unittest discover -s tests`: 49 tests OK (2 CLI + 8 extract + 39 check).
+- Invariant: a full payload (instructions, values of every type, and tasks including a done task with evidence) checked against itself gives zero findings. Caveat by design: `unsupported_done` looks only at the received side, so a done task with no evidence fires even when both sides are identical.
+- **Mutation check:** 16 deliberate bugs were introduced into `check.py`, and the tests failed for all of them. The first run missed 6 (multiset vs set numbers, both tie-break rules, greedy order, `>=` at the threshold, one-to-one use of received, first-index tie for the closest candidate). Each gap got a targeted test.
+- Mutation runs use `PYTHONDONTWRITEBYTECODE=1`. Without it, a same-length mutant restored within the same second leaves a stale `.pyc` that still runs the mutant, because Python checks only the source's mtime (to the second) and size. This produced 22 false failures before it was found.
+- All source and test files are ASCII only and follow the dependency rule (checked with grep).
+
+**Performance: the ARCHITECTURE §7 target is not met in the worst case**
+
+Measured: 100 handoffs, each with 20 sent and 20 received instructions of about 80 characters, none matching. Same machine (Windows 11, Python 3.12.9). This machine is noisy: the same 400 ratios took 44 ms in one run and 231 ms in another. Ranges are across runs.
+
+| Case | What it exercises | Time |
+| --- | --- | --- |
+| Worst: shuffled words (same letters, low similarity) | All 400 pairs pass the prefilter, so 400 full ratios per handoff | 10.4 to 12.5 s |
+| Disjoint: unrelated words | The prefilter rejects every pair, but each of the 20 lost instructions still needs its closest candidate | about 2.4 to 2.5 s |
+| Faithful: identical instructions | Only exact skeletons, no difflib calls | 87 to 158 ms |
+
+- §4.2 assumed 40 µs per `ratio()`. Measured: 110 to 580 µs for 80-character skeletons. The 16 ms per 20×20 handoff in §4.2 is really 45 to 230 ms.
+- One fix is already applied: `best_candidate` used to recompute every score (about 2× in the worst case). It now reuses the matcher's scores and uses branch and bound. In the disjoint case the bound rarely prunes, because unrelated strings still share spaces and digits.
+- Word-level `SequenceMatcher` (comparing token lists instead of characters) measured about 16× faster: 14.5 ms vs 231 ms per 400 ratios. It would change scores and so the meaning of `threshold`, so it was not applied.
+
+**Decision (2026-11-30): option 1 chosen.** The code is unchanged; ARCHITECTURE §7 is restated. Word-level matching changes scores and the meaning of `threshold`, so it waits for the L4 labeled golden set it can be tuned against.
+
+**Options that were considered**
+1. Accept as is, and restate §7 as "under 2 s for faithful traces; adversarial traces with 20+ unmatched instructions per side can take about 10 s" (no code change).
+2. Switch `_score` and the matcher to word-level matching. That meets the target, but every matcher test needs re-checking and the 0.8 default needs re-tuning.
+3. Add the token-index prefilter from the §4.2 upgrade path. It speeds up the disjoint case but not the shuffled-word worst case.
+
+**Doc corrections**
+- ARCHITECTURE §4.2: the cost paragraph now gives the measured numbers and the branch-and-bound closest search.
 
 ## Open items carried forward
 - Verify that the `orthix` name is free on PyPI before Phase 7.
