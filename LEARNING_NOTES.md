@@ -696,7 +696,46 @@ Windows ends lines with `\r\n` (CRLF), and Linux and macOS with `\n` (LF). A byt
 
 ---
 
-## Summary: the techniques used across Phases 1 to 6
+## Phase 7: The README and the release check
+
+### Documentation is code that can be wrong
+
+A README is the first thing a user runs. If its example output is out of date, the user's first impression is "this tool is broken". So the README's examples were treated like tests: every `$` command was run and its output compared **byte for byte** with what the README shows.
+
+The checker (a short script) does this:
+
+```python
+blocks = re.findall(r"```(\w+)\n(.*?)```", text, re.S)   # every fenced block
+# in a console block, a line starting with "$ " is a command; the lines after it are its output
+script = "s=0\n" + "".join(f"echo @@@; (exit $s)\n{c} 2>&1; s=$?\n" for c in cmds)
+```
+
+All the commands of a block run in **one** bash process, separated by an `@@@` marker so the output can be split back per command. One subtlety: the marker's own `echo` resets `$?` to 0, so the README's `echo $?` lines first printed `0`. The fix saves each command's status in `s` and restores it with `(exit $s)` after the marker. The README was right; the checker was wrong. A test that fails is evidence about the test as well as the code.
+
+Then the checker was tested itself: given a README with one character changed (`500 -> 51`), it reported the difference. A check that has never been seen to fail proves nothing.
+
+### Test the thing you ship, not the thing you develop
+
+During development, `pip install -e .` points Python at `src/`. A user gets a **wheel**: a zip file with only what `pyproject.toml` packages. Files that exist in `src/` but aren't packaged, or a wrong entry point, only show up in the wheel. So the release check was:
+
+```bash
+pip wheel . --no-deps -w dist          # -> dist/orthix-0.1.0-py3-none-any.whl
+python -m venv clean                   # a venv with nothing in it
+clean/Scripts/python -m pip install dist/orthix-0.1.0-py3-none-any.whl
+clean/Scripts/python -c "import orthix; print(orthix.__file__)"   # ...clean/Lib/site-packages/...
+```
+
+The last line proves the installed copy is the one being tested. The snippets ran in a folder holding only `examples/`, so nothing from the source tree could leak in.
+
+### Version numbers
+
+`0.1.0.dev0` was a *pre-release* of `0.1.0` (PEP 440 orders `0.1.0.dev0 < 0.1.0`). Dropping `.dev0` marks the release. `0.x` tells users the API may still change between minor versions, which is honest for a first release.
+
+### Writing for a stranger
+
+The guide (`PROJECT_GUIDE.md`) explains *why*. The README answers, in order, the questions a stranger has: what problem is this, how do I install it, what does it look like, how do I feed it my data, what does each finding mean, how do I use it in CI, and **what doesn't it do**. The limitations section is deliberately blunt: telling users where the tool is weak (paraphrases, numbers as words, negation scope) builds more trust than hiding it, and it heads off bug reports for known behavior.
+
+## Summary: the techniques used across Phases 1 to 7
 
 | Technique | Where | Why it was needed |
 | --- | --- | --- |
@@ -713,3 +752,5 @@ Windows ends lines with `\r\n` (CRLF), and Linux and macOS with `\n` (LF). A byt
 | Mocking | `test_model.py`, `test_cli.py` | Deterministic tests for environment-dependent paths |
 | Golden test | `test_cli.py` + `examples/` | Locks the whole user-visible output |
 | CI matrix | `.github/workflows/ci.yml` | Catches version- and OS-specific bugs (it caught one on 3.14) |
+| Executable documentation | `README.md` + checker script | The README's output is proven, not hoped |
+| Clean-venv wheel install | Phase 7 release check | Tests what users actually get |

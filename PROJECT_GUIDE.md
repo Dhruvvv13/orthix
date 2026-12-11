@@ -2,7 +2,7 @@
 
 **What this document is:** the complete story of orthix in one place. It covers what problem it solves, how it works, what was built in each phase and *why*, every major decision and the alternatives that were rejected, how it was tested, what went wrong along the way, and what's left. Read it top to bottom once, and you should be able to explain any part of the project, line by line if needed.
 
-**Status (2026-11-30):** Phases 1 to 6 of 7 are complete. 99 tests pass, and CI is green on Python 3.11 to 3.14 (Ubuntu) and on Windows. Phase 7 (the user-facing README and the release check) is next.
+**Status (2026-12-11):** All 7 phases of v0.1.0 are built (Phase 7 awaiting approval). 99 tests pass, and CI is green on Python 3.11 to 3.14 (Ubuntu) and on Windows. The user-facing [README.md](README.md) is the short introduction; this guide is the long one.
 
 ---
 
@@ -443,7 +443,7 @@ orthix is honest about what it can't do. Each limitation is documented and pinne
 
 ## 13. What comes next
 
-**Phase 7 (the last v0.1.0 phase): README and release check.** A user-facing README (problem, install, quick start, trace format, finding kinds, exit codes, CI snippet, limitations), with every snippet run as written. Then build the wheel, install it in a clean environment, check it reproduces the README output exactly, and set the version to `0.1.0`.
+**Phase 7 (done): README and release check.** A user-facing README (problem, install, quick start, trace format, finding kinds, exit codes, CI snippet, limitations). The wheel was built and installed in a clean environment, and a script ran every README command against it and compared the output byte for byte. The version is now `0.1.0`. What remains for the release is publishing to PyPI and tagging `v0.1.0`, when you decide to.
 
 **Later phases.** Each one starts only when a stated trigger is seen ([DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) §3):
 

@@ -9,8 +9,8 @@ Plan: [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). Each phase stops for app
 | 3. `check_handoff` | Approved | `phase 3` |
 | 4. `load_trace` / `parse_trace` / `check_trace` | Approved | `phase 4` |
 | 5. CLI report, JSON, exit codes | Approved | `phase 5` |
-| 6. Example trace and golden test | Done, awaiting approval | `phase 6` |
-| 7. README and release check | Not started | |
+| 6. Example trace and golden test | Approved | `phase 6` |
+| 7. README and release check | Done, awaiting approval | `phase 7` |
 
 ## Phase 1: Skeleton and packaging (2026-11-26)
 
@@ -186,5 +186,22 @@ Each of these stops a wrong result that would otherwise go unreported:
 **Notes**
 - The mutation scripts restored files with CRLF line endings on Windows. That is harmless, because `.gitattributes` stores LF and `git ls-files --eol` confirms `i/lf` for every file. A shell `grep $'\r'` check briefly suggested otherwise: in Git Bash on Windows that check is unreliable, so use `git ls-files --eol` instead.
 
+## Phase 7: README and release check (2026-12-11)
+
+**Built**
+- `README.md`, for someone who has never seen the project: the problem, install, a quick start on `examples/trace.json`, the trace format, the 10 finding kinds, options and exit codes, a GitHub Actions snippet, the Python API, limitations, and a map of the other documents.
+- Version set to `0.1.0` in `src/orthix/__init__.py`.
+
+**Verified**
+- `pip wheel . --no-deps -w dist` builds `orthix-0.1.0-py3-none-any.whl`.
+- The wheel was installed in a new, empty venv. `orthix --version` prints `orthix 0.1.0`, and `orthix.__file__` points into that venv's `site-packages`, so the check used the installed package and not `src/`.
+- **"Done when" check:** a script extracted every `console` block from the README, ran each `$` command in bash against the installed wheel (in a folder holding only `examples/`), and compared the output byte for byte, including each `echo $?`. It also ran the Python snippet and compared it with the `text` block after it. All 8 checks matched. The same script, given a README with one character changed in an expected output, reports the difference, so a match means something.
+- The other snippets were run as written: `git clone` + `python -m pip install .` in a fresh venv; the CI steps (`pip install ./orthix`, then `orthix traces/*.json --fail-on warning`, which exits 1 on the example as intended); and the test commands (99 tests OK).
+- The name `orthix` is free on PyPI (`https://pypi.org/pypi/orthix/json` returns 404 as of 2026-12-11).
+
+**Notes**
+- The README's install uses `git clone`. While the repository is private, that works only for people with access. Publishing to PyPI (`pip install orthix`) happens only when you ask.
+- The README check is a one-off script, not part of the test suite: the main example is already locked by the golden test, and running bash snippets portably on the Windows CI job isn't worth it yet.
+
 ## Open items carried forward
-- Verify that the `orthix` name is free on PyPI before Phase 7.
+- Publish to PyPI, and tag `v0.1.0` on GitHub, when you decide to.
