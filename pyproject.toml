@@ -6,11 +6,25 @@ build-backend = "setuptools.build_meta"
 name = "orthix"
 dynamic = ["version"]
 description = "Check multi-agent handoffs for lost instructions, changed numbers, and unsupported claims."
+readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Dhruv Mistry" }]
 dependencies = []
+keywords = ["multi-agent", "agents", "llm", "handoff", "testing"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Testing",
+]
+
+[project.urls]
+Homepage = "https://github.com/Dhruvvv13/orthix"
+Documentation = "https://github.com/Dhruvvv13/orthix/blob/main/PROJECT_GUIDE.md"
+Issues = "https://github.com/Dhruvvv13/orthix/issues"
 
 [project.scripts]
 orthix = "orthix.cli:main"

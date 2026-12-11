@@ -10,7 +10,7 @@ Plan: [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). Each phase stops for app
 | 4. `load_trace` / `parse_trace` / `check_trace` | Approved | `phase 4` |
 | 5. CLI report, JSON, exit codes | Approved | `phase 5` |
 | 6. Example trace and golden test | Approved | `phase 6` |
-| 7. README and release check | Done, awaiting approval | `phase 7` |
+| 7. README and release check | Approved | `phase 7` |
 
 ## Phase 1: Skeleton and packaging (2026-11-26)
 
@@ -203,5 +203,13 @@ Each of these stops a wrong result that would otherwise go unreported:
 - The README's install uses `git clone`. While the repository is private, that works only for people with access. Publishing to PyPI (`pip install orthix`) happens only when you ask.
 - The README check is a one-off script, not part of the test suite: the main example is already locked by the golden test, and running bash snippets portably on the Windows CI job isn't worth it yet.
 
+## Release prep (2026-12-11)
+
+- The repository was made public. Before that, every commit's author email was rewritten to the GitHub noreply address (same content, same dates, new hashes), and the old CI runs, which linked to the old hashes, were deleted.
+- `pyproject.toml` gained `readme`, keywords, classifiers, and project URLs, so the PyPI page shows the README and links back to GitHub.
+- The README now installs with `pip install orthix`. Its links to the other documents are absolute GitHub URLs, because relative links break on PyPI.
+- `python -m build` makes the sdist and wheel; `twine check --strict` passes on both. The wheel metadata contains no email address.
+- The README check was re-run against the new wheel in a clean venv: all 8 snippets matched.
+
 ## Open items carried forward
-- Publish to PyPI, and tag `v0.1.0` on GitHub, when you decide to.
+- Upload `orthix 0.1.0` to PyPI (needs the owner's API token) and tag `v0.1.0` on GitHub.

@@ -8,12 +8,17 @@ orthix reads a recorded trace of those handoffs, compares what each agent **sent
 
 ## Install
 
-orthix needs Python 3.11 or newer. It is not on PyPI yet, so install it from a copy of this repository:
+orthix needs Python 3.11 or newer:
+
+```bash
+python -m pip install orthix
+```
+
+The examples below use the example trace from the repository. To follow along, clone it and run them from its folder:
 
 ```bash
 git clone https://github.com/Dhruvvv13/orthix.git
 cd orthix
-python -m pip install .
 ```
 
 ## Quick start
@@ -94,7 +99,7 @@ $ echo $?
 2
 ```
 
-The full format, with every validation rule, is in [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
+The full format, with every validation rule, is in [DATABASE_SCHEMA.md](https://github.com/Dhruvvv13/orthix/blob/main/DATABASE_SCHEMA.md).
 
 ## What orthix finds
 
@@ -160,7 +165,7 @@ Have your agent pipeline write a trace file, then fail the build when a handoff 
 - uses: actions/setup-python@v7
   with:
     python-version: "3.13"
-- run: python -m pip install ./orthix   # a checkout of this repository
+- run: python -m pip install orthix
 - run: orthix traces/*.json --fail-on warning
 ```
 
@@ -185,7 +190,7 @@ h3 missing_task
 h3 unsupported_done
 ```
 
-`load_trace` raises `TraceError` (a `ValueError`) for an invalid trace. The full API is in [API_DESIGN.md](API_DESIGN.md).
+`load_trace` raises `TraceError` (a `ValueError`) for an invalid trace. The full API is in [API_DESIGN.md](https://github.com/Dhruvvv13/orthix/blob/main/API_DESIGN.md).
 
 ## Limitations
 
@@ -203,14 +208,16 @@ orthix compares text; it does not understand it. Known gaps:
 
 | File | What it covers |
 | --- | --- |
-| [PROJECT_GUIDE.md](PROJECT_GUIDE.md) | The whole project explained: how it works, why each decision was made, and how it was tested. |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Modules, data flow, and the matching algorithm. |
-| [API_DESIGN.md](API_DESIGN.md) | The Python API, CLI, report formats, and finding messages. |
-| [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) | The trace and report formats and their validation rules. |
-| [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) | The build phases and later plans. |
-| [PROGRESS.md](PROGRESS.md) | What was built and verified in each phase. |
+| [PROJECT_GUIDE.md](https://github.com/Dhruvvv13/orthix/blob/main/PROJECT_GUIDE.md) | The whole project explained: how it works, why each decision was made, and how it was tested. |
+| [ARCHITECTURE.md](https://github.com/Dhruvvv13/orthix/blob/main/ARCHITECTURE.md) | Modules, data flow, and the matching algorithm. |
+| [API_DESIGN.md](https://github.com/Dhruvvv13/orthix/blob/main/API_DESIGN.md) | The Python API, CLI, report formats, and finding messages. |
+| [DATABASE_SCHEMA.md](https://github.com/Dhruvvv13/orthix/blob/main/DATABASE_SCHEMA.md) | The trace and report formats and their validation rules. |
+| [DEVELOPMENT_ROADMAP.md](https://github.com/Dhruvvv13/orthix/blob/main/DEVELOPMENT_ROADMAP.md) | The build phases and later plans. |
+| [PROGRESS.md](https://github.com/Dhruvvv13/orthix/blob/main/PROGRESS.md) | What was built and verified in each phase. |
 
 ## Running the tests
+
+From a clone of the repository:
 
 ```bash
 python -m pip install -e .
@@ -219,4 +226,4 @@ python -m unittest discover -s tests
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/Dhruvvv13/orthix/blob/main/LICENSE).
