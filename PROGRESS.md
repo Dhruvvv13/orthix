@@ -211,5 +211,9 @@ Each of these stops a wrong result that would otherwise go unreported:
 - `python -m build` makes the sdist and wheel; `twine check --strict` passes on both. The wheel metadata contains no email address.
 - The README check was re-run against the new wheel in a clean venv: all 8 snippets matched.
 
-## Open items carried forward
-- Upload `orthix 0.1.0` to PyPI (needs the owner's API token) and tag `v0.1.0` on GitHub.
+## Released: v0.1.0 (2026-12-11)
+
+- On PyPI: https://pypi.org/project/orthix/0.1.0/ (wheel and sdist, uploaded with `twine`).
+- Tagged `v0.1.0`, with a GitHub release carrying both files: https://github.com/Dhruvvv13/orthix/releases/tag/v0.1.0
+- Checked after upload: `pip install orthix==0.1.0` from PyPI in a fresh venv, then the README check against that install. All 8 snippets matched.
+- PyPI never accepts the same version twice, so the next fix ships as `0.1.1`.
