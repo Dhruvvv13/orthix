@@ -2,7 +2,7 @@
 
 **What this document is:** the complete story of orthix in one place. It covers what problem it solves, how it works, what was built in each phase and *why*, every major decision and the alternatives that were rejected, how it was tested, what went wrong along the way, and what's left. Read it top to bottom once, and you should be able to explain any part of the project, line by line if needed.
 
-**Status (2026-12-11):** All 7 phases of v0.1.0 are built (Phase 7 awaiting approval). 99 tests pass, and CI is green on Python 3.11 to 3.14 (Ubuntu) and on Windows. The user-facing [README.md](README.md) is the short introduction; this guide is the long one.
+**Status (2026-12-15):** v0.1.0 is released, and v0.2.0, which checks whole chains, is built in 7 more phases ([§17](#17-version-02-checking-whole-chains)). 155 tests pass, and CI is green on Python 3.11 to 3.14 (Ubuntu) and on Windows. Sections 1 to 16 tell the v0.1 story, which is still how the wire check works. §17 adds what v0.2 changed. The user-facing [README.md](README.md) is the short introduction; this guide is the long one.
 
 ---
 
@@ -24,6 +24,7 @@
 14. [Questions you may be asked (viva preparation)](#14-questions-you-may-be-asked-viva-preparation)
 15. [Glossary](#15-glossary)
 16. [Where to read more](#16-where-to-read-more)
+17. [Version 0.2: checking whole chains](#17-version-02-checking-whole-chains)
 
 ---
 
@@ -96,9 +97,10 @@ pip install -e .
 orthix examples/trace.json
 orthix examples/trace.json --json          # machine-readable output
 orthix examples/trace.json --fail-on warning --ignore added_value
+orthix blame examples/trace.json            # where each fact first went wrong
 echo $?                                     # Windows PowerShell: $LASTEXITCODE
 
-# 5. Run the whole test suite (99 tests, under a second)
+# 5. Run the whole test suite (155 tests, a few seconds)
 python -m unittest discover -s tests -v
 ```
 
@@ -112,7 +114,7 @@ for f in findings:
     print(f.handoff_id, f.severity, f.kind, f.message)
 
 errors = [f for f in findings if f.severity == "error"]
-assert len(errors) == 7
+assert len(errors) == 10  # 7 on the wire, 3 inside agents
 ```
 
 Try breaking a trace on purpose. Delete a comma in `examples/trace.json`, or change the first task in handoff `h3` from `"status": "done"` to `"status": "finished"`, and run it again. The error message names the exact place:
@@ -211,7 +213,7 @@ The CLI drops any kinds listed with `--ignore`, prints a text or JSON report, an
 
 ## 6. A full walk-through of the example
 
-`examples/trace.json` is a four-handoff market-report pipeline. It was designed to show every finding kind exactly once, plus one handoff that must come out clean. Here is the full report, then why each line appears.
+`examples/trace.json` is a four-handoff market-report pipeline. It was designed to show every finding kind exactly once on the wire, plus one handoff whose wire must come out clean. Below is the **wire view** (`orthix examples/trace.json --wire-only`, identical to v0.1's report), then why each line appears. The five extra findings v0.2 reports *inside* agents are explained in §17.2.
 
 ```
 orthix: run market-report-42 | 4 handoffs | 10 findings (7 error, 2 warning, 1 info)
@@ -428,34 +430,29 @@ These are worth knowing, because each one taught something and each is a good di
 
 ## 12. Known limitations
 
-orthix is honest about what it can't do. Each limitation is documented and pinned by a test.
+orthix is honest about what it can't do. Each limitation is documented, pinned by a test, and, since v0.2, measured in [BENCHMARK.md](BENCHMARK.md).
 
-- **Paraphrases can be missed.** "Cite 3+ sources" vs "Use at least three references" share too little text to match, so they're reported as lost plus added. The fix (semantic matching) is planned, behind measured need.
-- **Number words aren't numbers.** "three" is not read as 3.
+- **Similar-looking substitutions are often silent.** "Notify the sales team" -> "Notify the legal team" pairs as the same instruction, and within a pair only negation and numbers are compared. Measured: 9 of 13 are missed at the default threshold. This is the most important known gap.
+- **Heavy paraphrases raise false alarms.** Passive voice, reordering, and synonyms fall below the threshold and are reported as lost plus added. Measured: 12 of 32 harmless rewordings.
+- **Number words aren't numbers.** "five" is not read as 5.
 - **Negation is counted, not parsed.** Scope words like "unless" and "except" aren't understood.
 - **`5m` reads as 5 million.** It's harmless when both sides say `5m`, since only *changes* are reported.
 - **Evidence is checked for presence, not truth.** orthix can't tell whether `prices.csv` really contains prices.
-- **Each handoff is checked on its own.** An instruction lost somewhere along a five-step chain is caught at the step where it disappears, but there's no whole-chain view yet.
+- **One parent per handoff.** An agent that merges two subagents' results is compared with only one of them.
 - **Worst-case speed:** about 10 s for 100 adversarial handoffs (§8, Phase 3).
-- **You must produce the trace JSON yourself.** A recorder helper and framework adapters are planned.
 
 ---
 
 ## 13. What comes next
 
-**Phase 7 (done): README and release check.** A user-facing README (problem, install, quick start, trace format, finding kinds, exit codes, CI snippet, limitations). The wheel was built and installed in a clean environment, and a script ran every README command against it and compared the output byte for byte. The version is now `0.1.0`. What remains for the release is publishing to PyPI and tagging `v0.1.0`, when you decide to.
+v0.1's later-phase table (DEVELOPMENT_ROADMAP §3) was partly delivered in v0.2: L2 (the `Recorder`) and L8 (whole-chain checks) are done, and L4's labeled golden set now exists. Proposed for v0.3, each measured against [BENCHMARK.md](BENCHMARK.md) before it ships:
 
-**Later phases.** Each one starts only when a stated trigger is seen ([DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) §3):
-
-| Phase | Adds |
+| Step | Why |
 | --- | --- |
-| L1 | Config in `pyproject.toml`; a published JSON Schema for traces |
-| L2 | A `Recorder` helper, then a framework adapter (for example LangGraph) |
-| L3 | SQLite history of runs and findings |
-| L4 | Optional semantic matching, measured against a labeled golden set |
-| L5 to L6 | An HTTP service and a dashboard for teams |
-| L7 | Optional LLM extraction from free text, with redaction |
-| L8 | Checks across the whole chain |
+| Close the substitution blind spot | The worst measured failure, and silent. First try a cheap content-word check within matched pairs, then an optional semantic matcher (L4). Either must improve the `different` column without raising false alarms. |
+| An optional LLM judge as a *comparison*, not a dependency | Measure a model against the same labeled set, to know where rules suffice and where they don't. It stays opt-in, because of determinism and privacy. |
+| One framework adapter | So traces come for free from a real agent framework. Pick the one actually used. |
+| Multiple parents (fan-in) | Only if real traces need it. |
 
 ---
 
@@ -487,6 +484,21 @@ Not always. An optimal assignment maximizes the total score. Greedy takes the be
 
 **How would you scale this to a team?**
 That path is designed in advance: SQLite history (L3), an HTTP service and dashboard (L5 to L6), all reusing the same `check_trace` and `Finding.to_dict()`. Each step is gated by a real need.
+
+**v0.1 checked each handoff. Why wasn't that enough?** (v0.2)
+The research behind v0.2 (ROADMAP_V2 §1) found that the most common failure is an agent dropping context when it writes the brief for the next agent: Anthropic's and Cognition's write-ups describe it, and MAST categorizes it. That happens *inside* an agent, between receiving and sending, and v0.1 never compared those two. On v0.1's own example trace, the researcher passed on none of its three instructions, and v0.1 reported nothing.
+
+**How do you avoid flagging every instruction an agent legitimately uses up?** (v0.2)
+Dropping inside an agent is a warning by default, and an error only for facts the trace marks as `carry` (they must reach the end). Additions and status changes inside an agent aren't checked at all, because writing instructions and doing tasks is the agent's job.
+
+**How do you know `blame` names the right step?** (v0.2)
+Three ways: (1) a randomized test plants one corruption at a known step in 300 random chains of 2 to 8 agents, including fan-out, and blame must name exactly that step; (2) another randomized test checks that every blame event is also a finding at the same place, on 300 messy traces, since both use the same matcher; (3) the benchmark measures it with realistic rewording noise: 74% at the default threshold.
+
+**What is the weakest part of orthix?** (v0.2)
+Similar-looking substitutions: "sales team" -> "legal team" pairs as the same instruction, and nothing within a pair is compared except negation and numbers, so it's silent. The benchmark measured 9 of 13 missed. No threshold fixes it without causing false alarms, which is the measured case for semantic matching.
+
+**Why didn't you change the default threshold when 0.6 scored better?** (v0.2)
+It scored better only on rewording. On substitutions it missed every case. And changing a default on 70 pairs I wrote myself would be tuning to the test. The benchmark is committed so the decision can be revisited with more data.
 
 **What would you do differently?**
 Measure the performance assumption earlier (it was off by 3 to 15 times), and decide on labeled evaluation data from the start, since it would allow tuning the threshold and comparing matchers.
@@ -530,3 +542,58 @@ Measure the performance assumption earlier (it was off by 3 to 15 times), and de
 | [BLUEPRINT.md](BLUEPRINT.md) | The original long-term vision |
 
 **Suggested reading order** for understanding the code: this guide → `examples/trace.json` and its report → `extract.py` → `check.py` → `model.py` → `cli.py`, with LEARNING_NOTES alongside for the concepts.
+
+---
+
+## 17. Version 0.2: checking whole chains
+
+### 17.1 Why
+
+v0.1 checked the **wire**: did the receiver get what the sender sent? Reading the research on multi-agent failures (ROADMAP_V2 §1) showed that the bigger problem is **inside agents**: an agent receives constraints, writes a shorter brief for the next agent, and leaves some out (Anthropic, Cognition, MAST). Two more findings shaped v0.2. Checking every handoff stops errors from snowballing (58.4% -> 16.2% survival in the Hallucination Snowball study). And naming the step that caused a failure is hard (8.77% for the best method in Who&When).
+
+### 17.2 What changed, on the example
+
+```
+h1 => h2  inside researcher
+  error    lost_instruction   carried: "Never share raw customer data" not passed on (closest: "Email the customer" at 0.54)
+h2 => h3  inside writer
+  warning  lost_instruction   "Include a pricing table" not passed on (closest: "Cite at least 2 sources" at 0.30)
+  error    number_changed     "Keep the report under 800 words." -> "Keep the report under 1500 words"
+h3 => h4  inside reviewer
+  error    changed_value      budget_usd: 50 -> 500
+  info     added_value        approved: true was not in received
+```
+
+- The **researcher** dropped a carried rule: an error.
+- The **writer** dropped an ordinary instruction (a warning, since agents use instructions up) and rewrote "800 words" as "1500 words" (an error: passing on a constraint changed is never the agent's job).
+- The **reviewer** turned the budget of 50 back into 500 with no source: a made-up number, the snowball case.
+
+The example's wire findings didn't change. `--wire-only` reproduces v0.1's report byte for byte.
+
+### 17.3 How it works
+
+| Phase | What | Key idea |
+| --- | --- | --- |
+| 1 | Trace format v2: `parent` | Which handoff each sender acted on. Inferred for plain pipelines. It must name an *earlier* handoff, which rules out cycles without a graph search. |
+| 2 | Checks inside agents, plus `carry` | The **same** matcher and rules, run on `parent.received` vs `handoff.sent`. Only severities and skipped rules differ (ARCHITECTURE §4.4). No second engine to keep consistent. |
+| 3 | `lineage()` and `orthix blame` | Follow each instruction and value through every step. The first event is the decisive one. It shares the matcher, so blame and findings provably agree. |
+| 4 | `guard()` | The same comparison at run time. It raises `HandoffRejected` before the next agent acts. |
+| 5 | `Recorder` | Writes valid traces from running code, validated per call, atomic, and still written when the run crashes. |
+| 6 | orthix-bench | 70 labeled pairs and 500 seeded chains against text-diff baselines at four thresholds. Regenerated by one command, and checked by a test. |
+| 7 | Docs and release 0.2.0 | README examples are verified byte for byte against the installed wheel. |
+
+### 17.4 How it was checked
+
+- 155 tests, plus the benchmark freshness test, on Python 3.12 and 3.14 locally and the full CI matrix.
+- **Mutation testing, per phase:** 13 + 21 + 21 + 8 + 10 deliberate bugs in v0.2 code. Every miss on a first run (3 in Phase 2, 1 in Phase 3, 3 in Phase 5) became a new targeted test, and every re-run caught all of them.
+- **Randomized tests:** planted-corruption chains and blame/findings agreement, 300 each, seeded.
+
+### 17.5 Problems found along the way
+
+- **A test that couldn't fail.** The first benchmark check for the low-threshold risk swapped each instruction for its most similar other instruction. The most similar distinct pair scored 0.59, below every tested threshold, so it reported 100% no matter what. Replacing it with labeled `different` pairs is what exposed the 9 silent misses.
+- **A wrong assumption about orthix itself.** I expected "avoid" not to count as a negation, but `extract.py` does treat it as one. The data corrected the write-up before it was published.
+- **A mislabeled benchmark pair** ("3" -> "three" sources is harmless, not a number change) was removed.
+- **A commit without its docs:** a failed docs script didn't stop the commit command. Fixed with a follow-up commit. Since then, every commit is chained with `&&` so that a failure stops it.
+- **Editor tools rewrote `\u20b9` escapes as literal rupee signs**, breaking the ASCII-only rule. Found by a grep and fixed.
+- **A mutant wrote `run.json` into the repo.** It exposed a test looking in the wrong folder, and the stray file was deleted.
+

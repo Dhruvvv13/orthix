@@ -230,7 +230,7 @@ Plan: [ROADMAP_V2.md](ROADMAP_V2.md). Decisions D1 (`warning` by default, plus `
 | 4. Runtime guard | Done | `v2 phase 4` |
 | 5. `Recorder` | Done | `v2 phase 5` |
 | 6. orthix-bench | Done | `v2 phase 6` |
-| 7. Docs and release 0.2.0 | | |
+| 7. Docs and release 0.2.0 | Done (PyPI upload not done yet) | `v2 phase 7` |
 
 ## v2 Phase 1: Trace format v2 (2026-12-15)
 
@@ -347,3 +347,20 @@ Plan: [ROADMAP_V2.md](ROADMAP_V2.md). Decisions D1 (`warning` by default, plus `
 **Verified**
 - `python -m unittest discover -s tests`: 155 tests OK on Python 3.12, and on 3.14, where `BENCHMARK.md` reproduces identically.
 - The guard demo test now checks for no traceback instead of empty stderr, like the other subprocess tests, because a Python install can write unrelated warnings to stderr (seen on this machine's 3.14 venv).
+
+## v2 Phase 7: Docs and release 0.2.0 (2026-12-15)
+
+**Built**
+- `README.md` rewritten for 0.2: the problem with research links, the new example report, `orthix blame`, `guard`, `Recorder`, trace format v2, the finding table with an inside-agent column, a "How well it works" section with the benchmark's numbers (including the weakness), options, JSON, CI, the Python API, and updated limitations.
+- `CHANGELOG.md` (new): 0.2.0, including the behavior changes, and 0.1.0.
+- `PROJECT_GUIDE.md`: status, §3 commands and numbers, §6 marked as the wire view, §12 limitations (now measured), §13 next steps (v0.3 proposals), 5 new viva questions, and a new §17 covering v0.2 (why, what changed on the example, how it works, how it was checked, problems found).
+- Version `0.2.0` in `src/orthix/__init__.py`.
+
+**Verified**
+- `python -m build` makes `orthix-0.2.0` (sdist and wheel). `twine check --strict` passes on both.
+- The wheel was installed in a new venv, and `orthix.__file__` points into that venv's `site-packages`.
+- **README check:** a script ran every `console` command in bash against the installed wheel (in a folder holding only `examples/`) and compared the output and exit codes byte for byte, and it ran each Python snippet and compared it with the `text` block after it. 9 of 9 matched. Given a README copy with one character changed in two places, it reported both, so a match means something.
+- `python -m unittest discover -s tests`: 155 tests OK.
+
+**Not done (needs your go-ahead)**
+- Uploading 0.2.0 to PyPI, and tagging `v0.2.0` with a GitHub release. Until then, `pip install orthix` gives 0.1.0, while the README on GitHub describes 0.2.0.

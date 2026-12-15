@@ -1,6 +1,6 @@
 # orthix v0.2.0: Research and Roadmap
 
-Status: **proposal, waiting for approval.** No code has changed. Work proceeds as in v0.1.0: one phase at a time, each stopping for approval, each committed as `v2 phase N`, nothing pushed without asking, and no runtime dependency added.
+Status: **all 7 phases built** (2026-12-15), each committed as `v2 phase N` and pushed, with no runtime dependency added. The phase-by-phase record is in [PROGRESS.md](PROGRESS.md), and the measured results are in [BENCHMARK.md](BENCHMARK.md). Approved with the roadmap: D1 (`warning` by default, plus `carry`) and D2 (`version: 2` only for the new fields).
 
 ## 1. What the research says goes wrong between agents
 
