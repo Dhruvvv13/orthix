@@ -31,7 +31,7 @@ flowchart LR
     CLI -- 0 / 1 / 2 --> CI
 ```
 
-**Dependency rule:** `extract.py` imports nothing from orthix. `model.py` imports nothing from orthix. `check.py` imports `model` and `extract`. `model.load_trace` is the only function that opens a file. `cli.py` is the only module that touches argv, stdin, stdout, stderr, or the exit code. So every rule is a pure function, tested with in-memory objects.
+**Dependency rule:** `extract.py` imports nothing from orthix. `model.py` imports nothing from orthix. `check.py` imports `model` and `extract`; `lineage.py` imports `check`, `model` and `extract`; `recorder.py` imports `model`. `model.load_trace` is the only function that reads a file and `Recorder.save` the only one that writes one. `cli.py` is the only module that touches argv, stdin, stdout, stderr, or the exit code. So every rule is a pure function, tested with in-memory objects.
 
 ## 2. Components
 

@@ -228,7 +228,7 @@ Plan: [ROADMAP_V2.md](ROADMAP_V2.md). Decisions D1 (`warning` by default, plus `
 | 2. Custody check inside the agent | Done | `v2 phase 2` |
 | 3. Lineage and `orthix blame` | Done | `v2 phase 3` + docs commit |
 | 4. Runtime guard | Done | `v2 phase 4` |
-| 5. `Recorder` | | |
+| 5. `Recorder` | Done | `v2 phase 5` |
 | 6. orthix-bench | | |
 | 7. Docs and release 0.2.0 | | |
 
@@ -308,3 +308,19 @@ Plan: [ROADMAP_V2.md](ROADMAP_V2.md). Decisions D1 (`warning` by default, plus `
 **Verified**
 - `python -m unittest discover -s tests`: 146 tests OK.
 - **Mutation check:** 8 deliberate bugs (`>` for `>=`, agent mode ignored, carry ignored, dicts not validated, `fail_on` and `threshold` unchecked, findings not returned, the exception keeping only blocking findings). 8 of 8 caught on the first run.
+
+## v2 Phase 5: `Recorder` (2026-12-15)
+
+**Built**
+- `src/orthix/recorder.py`: `Recorder(path=None, run_id=, carry=)` with `.handoff(frm, to, sent=, received=None, parent=None, id=None) -> id`, `.trace`, and `.save()`, usable as a context manager. Each call validates the whole trace with `parse_trace`, so it can never write a trace orthix would reject, and a bad call raises at the call site and records nothing. Payloads are deep-copied. The write is atomic (a temp file, then `os.replace`) and happens even if the `with` block raises. Version 2 is used only when `parent` or `carry` is.
+- `tests/test_recorder.py`: 8 tests covering the round trip, parents inferred and explicit, version selection, 4 invalid calls with exact paths and nothing recorded, copying, saving after a crash, UTF-8 output with no temp file left, and in-memory use.
+- ARCHITECTURE's dependency rule: `Recorder.save` is now the only function that writes a file.
+
+**Verified**
+- `python -m unittest discover -s tests`: 154 tests OK. All source and test files are ASCII only. The editor tools had turned two `\u20b9` escapes into literal rupee signs, and those were put back.
+- **Mutation check:** 10 deliberate bugs. The first run caught 7. The misses:
+  - not copying payloads: the test only read the already-parsed trace;
+  - writing `run.json` into the working directory when `path=None`: the test looked in the wrong folder, and the mutant left a stray `run.json` in the repo, which was deleted;
+  - ASCII-escaped output: `json.load` hides it.
+
+  All three tests were fixed, and the re-run caught 10 of 10.

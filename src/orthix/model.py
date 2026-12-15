@@ -2,7 +2,8 @@
 
 This is the trust boundary: nothing reaches the rules until it has passed
 `parse_trace`. This module imports nothing from orthix, and `load_trace` is
-the only function in orthix that opens a file.
+the only function in orthix that reads a file (`Recorder.save` is the only one
+that writes one).
 """
 
 import json
