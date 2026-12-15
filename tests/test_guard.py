@@ -92,7 +92,8 @@ class DemoTest(unittest.TestCase):
         demo = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir,
                             "examples", "guard_demo.py")
         result = subprocess.run([sys.executable, demo], capture_output=True, text=True)
-        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
         self.assertEqual(result.stdout, "handoff rejected:\n"
                          '  error lost_instruction: carried: "Never share raw customer data" '
                          'not passed on (closest: "Cite at least 2 sources" at 0.35)\n')

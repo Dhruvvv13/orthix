@@ -84,7 +84,7 @@ Each phase lists its "done when". Sizes: S ≈ 0.5 day, M ≈ 1–2 days.
 | Idea | Why it waits |
 | --- | --- |
 | LLM judge (`orthix[llm]`, Claude) | It breaks the determinism and privacy guarantees. Worth adding **only as an opt-in comparison against the Phase 6 bench**, which makes it a measurement, not a dependency. Proposed as v0.3 Phase 1. |
-| Embedding matcher (L4) | Phase 6 has to show real paraphrase misses first. |
+| Embedding matcher (L4) | **Phase 6 measured the need** (see [BENCHMARK.md](BENCHMARK.md)): at the default threshold, 38% of harmless rewordings raise a false alarm, and 9 of 13 similar-looking substitutions ("sales team" -> "legal team") pass silently. No threshold fixes both. That makes the corpus the acceptance test for L4, the first candidate for v0.3. |
 | OTel / A2A import | The GenAI conventions are still at Development status and A2A carries free text. Pick this up once the conventions are stable or a user asks. |
 | Dashboard, HTTP service (L5–L6) | No team users yet. |
 

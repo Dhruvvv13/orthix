@@ -229,7 +229,7 @@ Plan: [ROADMAP_V2.md](ROADMAP_V2.md). Decisions D1 (`warning` by default, plus `
 | 3. Lineage and `orthix blame` | Done | `v2 phase 3` + docs commit |
 | 4. Runtime guard | Done | `v2 phase 4` |
 | 5. `Recorder` | Done | `v2 phase 5` |
-| 6. orthix-bench | | |
+| 6. orthix-bench | Done | `v2 phase 6` |
 | 7. Docs and release 0.2.0 | | |
 
 ## v2 Phase 1: Trace format v2 (2026-12-15)
@@ -324,3 +324,26 @@ Plan: [ROADMAP_V2.md](ROADMAP_V2.md). Decisions D1 (`warning` by default, plus `
   - ASCII-escaped output: `json.load` hides it.
 
   All three tests were fixed, and the re-run caught 10 of 10.
+
+## v2 Phase 6: orthix-bench (2026-12-15)
+
+**Built**
+- `bench/corpus.json`: 70 hand-labeled instruction pairs: 32 harmless rewordings (`same`), 12 polarity flips, 13 number changes, and 13 replacements by a similar-looking different instruction (`different`). They were written to include cases orthix is expected to get wrong.
+- `bench/run.py`: seeded, about 1 s. It covers (1) every pair inside a handoff with 3 unchanged distractors in shuffled order, at thresholds 0.6, 0.7, 0.8, and 0.9, next to two text-diff baselines; and (2) 500 random agent chains with one planted flip, number change, or drop, plus harmless rewording noise elsewhere, scoring blame's recall, attribution (is the earliest event the planted step), and false alarms, at each threshold. It writes `BENCHMARK.md`, including every pair orthix gets wrong, and conclusions whose numbers are computed from the run.
+- `tests/test_bench.py`: fails if `BENCHMARK.md` is out of date (`bench/run.py --check`), so any behavior change shows up as a benchmark diff to review.
+
+**Results (default threshold 0.8)**
+- Flips and number changes: 25/25 with the right kind. The baselines can't name a kind.
+- False alarms on harmless rewording: 38% (12/32), against 94 to 100% for the baselines. The misses are heavier paraphrases (passive voice, reordering, synonyms) and one number word (`five`).
+- **Similar-looking substitutions: only 4 of 13 reported. The other 9 are silent**, because within a matched pair only negation and numbers are compared. This is the most important finding of v0.2: lowering the threshold to 0.6 cuts false alarms to 12% but misses all 13, and raising it to 0.9 catches 11 but alarms on 78% of rewordings.
+- Chains: recall 100%, attribution 74% at 0.8 and 88% at 0.6.
+- **Decision:** the default stays 0.8 (the reasoning is in BENCHMARK.md). Fixing the substitution blind spot is proposed as v0.3's first phase (ROADMAP_V2 §4).
+
+**Corrections made while building it (kept honest by the data)**
+- An expected limitation was wrong: `avoid` *is* a negation word in `extract.py`. The planned sentence was dropped.
+- One pair was mislabeled ("3" -> "three" sources is a harmless rewording, not a number change) and was removed.
+- A first version of the low-threshold risk test (swap each instruction for the most similar other one) could never fail: the most similar distinct pair in the corpus scored 0.59, below every tested threshold. It was replaced by the labeled `different` pairs, which is where the 9 silent misses showed up.
+
+**Verified**
+- `python -m unittest discover -s tests`: 155 tests OK on Python 3.12, and on 3.14, where `BENCHMARK.md` reproduces identically.
+- The guard demo test now checks for no traceback instead of empty stderr, like the other subprocess tests, because a Python install can write unrelated warnings to stderr (seen on this machine's 3.14 venv).
