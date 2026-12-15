@@ -21,6 +21,9 @@ from orthix import (
 | `check_trace` | `(trace: Trace, *, threshold: float = 0.8, agents: bool = True) -> list[Finding]` | All findings for all handoffs, in stable order: on the wire and, unless `agents=False`, inside each agent (ARCHITECTURE §4.4). |
 | `check_handoff` | `(handoff: Handoff, *, threshold: float = 0.8) -> list[Finding]` | Wire findings for one handoff. |
 | `lineage` | `(trace: Trace, *, threshold: float = 0.8, agents: bool = True) -> list[Fact]` | Every instruction and value, followed through the chain (ARCHITECTURE §4.5). `Fact.first` is the decisive `Event`: where it was first lost or changed. |
+| `guard` | `(before, after, *, agent=None, carry=Carry(), fail_on="error", threshold=0.8, handoff_id="guard") -> list[Finding]` | Checks one step **at run time**, before the next agent acts on it. Payloads are `Payload` objects or plain dicts in the trace format, validated like a trace (`TraceError` with a path such as `after.values.budget_usd`). With `agent=None` it is a wire check (`sent`, `received`). With `agent="name"` it checks inside that agent (`what it received`, `what it is about to send`) with the agent rules and `carry`. Raises `HandoffRejected` if a finding is at or above `fail_on`, and otherwise returns the findings below it. |
+
+**Why a guard:** the Hallucination Snowball study (ROADMAP_V2 §1, F3) found that checking at every handoff cut how many planted errors survived from 58.4% to 16.2%, compared with checking only at the end. `HandoffRejected.findings` lists every finding, which is the feedback to give the agent when retrying it. Runnable example: `examples/guard_demo.py`.
 
 **Types**
 

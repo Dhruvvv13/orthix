@@ -227,7 +227,7 @@ Plan: [ROADMAP_V2.md](ROADMAP_V2.md). Decisions D1 (`warning` by default, plus `
 | 1. Trace format v2 (`parent`) | Approved | `v2 phase 1` |
 | 2. Custody check inside the agent | Done | `v2 phase 2` |
 | 3. Lineage and `orthix blame` | Done | `v2 phase 3` + docs commit |
-| 4. Runtime guard | | |
+| 4. Runtime guard | Done | `v2 phase 4` |
 | 5. `Recorder` | | |
 | 6. orthix-bench | | |
 | 7. Docs and release 0.2.0 | | |
@@ -296,3 +296,15 @@ Plan: [ROADMAP_V2.md](ROADMAP_V2.md). Decisions D1 (`warning` by default, plus `
 - "Never share raw customer data" (carried) was lost inside the researcher.
 - The budget went wrong on the wire at h2 (500 -> 50). The reviewer's 500 later is a second change with no source, not a fix.
 - "Keep the report under 800 words" was written by the researcher and rewritten as 1500 by the writer.
+
+## v2 Phase 4: Runtime guard (2026-12-15)
+
+**Built**
+- `src/orthix/check.py`: `guard(before, after, *, agent=None, carry=..., fail_on="error", threshold=0.8)` and `HandoffRejected` (with `.findings`, all of them). It's a thin wrapper over the same `_compare` the trace check uses, so a guard and a recorded trace give the same findings. Plain dicts are validated with the trace parser, so a typo such as `"instruction"` raises `TraceError` instead of checking nothing.
+- The CLI now imports the severity ranking from `check.py` instead of keeping its own copy.
+- `examples/guard_demo.py`: a toy pipeline where the researcher forgets a carried rule and the guard stops it. A test runs the script and compares its output exactly.
+- `tests/test_guard.py`: 11 tests covering wire and agent mode, each `fail_on` level, returned vs raised findings, the exception's text, Payload and dict input, validation paths, and bad arguments.
+
+**Verified**
+- `python -m unittest discover -s tests`: 146 tests OK.
+- **Mutation check:** 8 deliberate bugs (`>` for `>=`, agent mode ignored, carry ignored, dicts not validated, `fail_on` and `threshold` unchecked, findings not returned, the exception keeping only blocking findings). 8 of 8 caught on the first run.

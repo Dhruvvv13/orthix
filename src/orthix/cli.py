@@ -7,14 +7,13 @@ from collections import Counter
 from dataclasses import asdict
 
 from orthix import __version__
-from orthix.check import KINDS, check_trace
+from orthix.check import _RANK, KINDS, check_trace
 from orthix.lineage import (
     AGENT, CHANGED, FLIPPED, INSTRUCTION, LOST, RENUMBERED, ROOT, Fact, lineage,
 )
 from orthix.model import ERROR, INFO, WARNING, Finding, Trace, TraceError, _parse_bytes, load_trace
 
 SEVERITIES = (ERROR, WARNING, INFO)  # most to least severe
-_RANK = {ERROR: 3, WARNING: 2, INFO: 1}
 
 
 def main(argv: list[str] | None = None) -> int:

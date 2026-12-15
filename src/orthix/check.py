@@ -8,7 +8,9 @@ import json
 from difflib import SequenceMatcher
 
 from orthix.extract import is_negated, numbers, skeleton
-from orthix.model import ERROR, INFO, WARNING, Finding, Handoff, Payload, Trace, Value
+from orthix.model import (
+    ERROR, INFO, WARNING, Carry, Finding, Handoff, Payload, Trace, Value, _payload,
+)
 
 # Every finding kind, in rule-catalog order (ARCHITECTURE 4.3).
 KINDS = (
@@ -121,6 +123,48 @@ def check_handoff(handoff: Handoff, *, threshold: float = 0.8) -> list[Finding]:
     """All wire findings for one handoff, in rule-catalog order, then item order."""
     _check_threshold(threshold)
     return _compare(handoff, handoff.sent, handoff.received, threshold)
+
+
+_RANK = {ERROR: 3, WARNING: 2, INFO: 1}
+
+
+class HandoffRejected(Exception):
+    """Raised by `guard`: the handoff has findings at or above `fail_on`.
+    `.findings` holds every finding, including the ones below `fail_on`."""
+
+    def __init__(self, findings: list[Finding]) -> None:
+        self.findings = findings
+        lines = [f"{f.severity} {f.kind}: {f.message}" for f in findings]
+        super().__init__("handoff rejected:\n  " + "\n  ".join(lines))
+
+
+def guard(before: Payload | dict, after: Payload | dict, *, agent: str | None = None,
+          carry: Carry = Carry(), fail_on: str = ERROR, threshold: float = 0.8,
+          handoff_id: str = "guard") -> list[Finding]:
+    """Check one step at run time, before the next agent acts on it.
+
+    On the wire: `guard(sent, received)`. Inside an agent: `guard(what_it_received,
+    what_it_is_about_to_send, agent="researcher", carry=...)`. Payloads may be plain dicts
+    in the trace format ({"instructions": [...], "values": {...}, "tasks": [...]}); they
+    are validated like a trace (TraceError). Raises HandoffRejected if any finding is at or
+    above `fail_on`; otherwise returns the findings below it.
+    """
+    _check_threshold(threshold)
+    if fail_on not in _RANK:
+        raise ValueError(f"fail_on must be one of error, warning, info, got {fail_on!r}")
+    b = before if isinstance(before, Payload) else _payload(before, "before")
+    a = after if isinstance(after, Payload) else _payload(after, "after")
+    handoff = Handoff(handoff_id, agent or "sender", "receiver", b, a)
+    if agent is None:
+        findings = _compare(handoff, b, a, threshold)
+    else:
+        carried = _Carried(tuple(skeleton(c) for c in carry.instructions),
+                           frozenset(carry.values))
+        findings = _compare(handoff, b, a, threshold, agent=agent, parent_id=None,
+                            carried=carried)
+    if any(_RANK[f.severity] >= _RANK[fail_on] for f in findings):
+        raise HandoffRejected(findings)
+    return findings
 
 
 class _Carried:
