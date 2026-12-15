@@ -121,6 +121,15 @@ The same matcher and rules run. Only severities change, and some rules are skipp
 - `check_trace(trace, agents=False)` and `orthix --wire-only` give exactly v0.1's findings, for traces whose `sent` records only what changed.
 - ponytail: one parent per handoff. A lead agent that merges two subagents' results is compared with only one of them, and facts from the other show as `added_value` info. Add multiple parents if real fan-in traces need it.
 
+### 4.5 Lineage and blame (v0.2)
+
+`lineage.py` follows each **fact** (an instruction or a value) through every chain: the root's `sent`, then each step: the wire of a handoff, inside the next agent, the next wire, and so on. A fact has an origin (`root`: sent by a chain's first agent; `wire` or `agent`: appeared later) and a list of events (`lost`, `flipped`, `renumbered`, `changed`). The **first event is the decisive one**: the answer to "which agent broke it, and when" for the failures orthix can see (ROADMAP_V2 §1, F4).
+
+- Instructions keep their identity through the same `_match` the rules use. A flipped or renumbered instruction stays the same fact under its new text, and values keep it by key. Because the steps run the same matcher on the same inputs, every event is also a finding at the same place, and every fact that appears on a wire, or a value that appears inside an agent, is an `added_*` finding. A randomized test checks this agreement on 300 messy traces.
+- With fan-out, a fact is followed down every branch, so it can be intact in one branch and lost in another. Its events say which.
+- A fact's `carried` flag comes from its first text. The inside-agent rule uses the text the agent received, which is the same skeleton unless a fuzzy match changed other words along the way.
+- Tasks aren't followed: changing their status is the agents' work, and the rules already report missing tasks and unsupported claims.
+
 **Finding order:** by handoff order in the trace, then by rule order in the table above, then by item index. The same input always gives byte-identical output, which the golden test relies on.
 
 ## 5. Backend, frontend, database, APIs, AI/ML

@@ -226,7 +226,7 @@ Plan: [ROADMAP_V2.md](ROADMAP_V2.md). Decisions D1 (`warning` by default, plus `
 | --- | --- | --- |
 | 1. Trace format v2 (`parent`) | Approved | `v2 phase 1` |
 | 2. Custody check inside the agent | Done | `v2 phase 2` |
-| 3. Lineage and `orthix blame` | | |
+| 3. Lineage and `orthix blame` | Done | `v2 phase 3` + docs commit |
 | 4. Runtime guard | | |
 | 5. `Recorder` | | |
 | 6. orthix-bench | | |
@@ -273,3 +273,26 @@ Plan: [ROADMAP_V2.md](ROADMAP_V2.md). Decisions D1 (`warning` by default, plus `
 **Behavior change (0.x, listed for the changelog)**
 - By default, `orthix` now also reports findings inside agents, so a v0.1 trace can produce more findings and a different exit code. `--wire-only` restores the old output.
 - The JSON report entries gain `"where"`. That is additive, so the report `version` stays 1 (DATABASE_SCHEMA §3).
+
+## v2 Phase 3: Lineage and `orthix blame` (2026-12-15)
+
+**Built**
+- `src/orthix/lineage.py`: `lineage(trace, threshold=, agents=) -> list[Fact]`, exported with `Fact` and `Event`. It follows every instruction and value from where it first appears through each wire and each agent, recording `lost`, `flipped`, `renumbered`, and `changed` events. `Fact.first` is the decisive event. It reuses `check.py`'s matcher, so blame and findings can't disagree (ARCHITECTURE §4.5).
+- `src/orthix/cli.py`: `orthix blame TRACE...` (text or `--json`, `--threshold`, `--wire-only`; always exits 0 unless input is bad). The check and blame commands share argument and loading code (`_common`, `_load_all`).
+- `examples/trace.blame.expected.txt`: the golden blame output for the example.
+- `tests/test_lineage.py`:
+  - the example's full lineage;
+  - **the roadmap's "done when":** 300 random chains of 2 to 8 agents, with random fan-out, each with one corruption (flip, renumber, dropped instruction, changed value, dropped value) planted on a random wire or inside a random agent. Blame names exactly that step every time, and `check_trace` reports exactly one finding there;
+  - **agreement:** 300 messy random traces at thresholds 0.5, 0.8, and 1.0, where the multiset of lineage events and origins equals the multiset of the matching findings.
+- 7 CLI tests for blame (golden, clean, JSON, wire-only, threshold, bad input and usage, and a file named `blame`).
+
+**Verified**
+- `python -m unittest discover -s tests`: 135 tests OK.
+- **Mutation check:** 21 deliberate bugs in `lineage.py` and the blame CLI. The first run caught 20. The miss: `--threshold` not passed to blame. A test was added, and the re-run caught 21 of 21.
+
+**Process note:** the `v2 phase 3` commit went out without its docs and the `orthix.lineage` export, because a docs script failed and the commit command still ran. A follow-up commit adds them. Pushed history wasn't rewritten.
+
+**What blame shows on the example:**
+- "Never share raw customer data" (carried) was lost inside the researcher.
+- The budget went wrong on the wire at h2 (500 -> 50). The reviewer's 500 later is a second change with no source, not a fix.
+- "Keep the report under 800 words" was written by the researcher and rewritten as 1500 by the writer.

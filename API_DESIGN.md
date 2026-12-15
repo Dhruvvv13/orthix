@@ -20,6 +20,7 @@ from orthix import (
 | `parse_trace` | `(obj: dict, source: str = "<memory>") -> Trace` | Validates an already-parsed dict. For code that builds traces in memory. |
 | `check_trace` | `(trace: Trace, *, threshold: float = 0.8, agents: bool = True) -> list[Finding]` | All findings for all handoffs, in stable order: on the wire and, unless `agents=False`, inside each agent (ARCHITECTURE §4.4). |
 | `check_handoff` | `(handoff: Handoff, *, threshold: float = 0.8) -> list[Finding]` | Wire findings for one handoff. |
+| `lineage` | `(trace: Trace, *, threshold: float = 0.8, agents: bool = True) -> list[Fact]` | Every instruction and value, followed through the chain (ARCHITECTURE §4.5). `Fact.first` is the decisive `Event`: where it was first lost or changed. |
 
 **Types**
 
@@ -56,6 +57,25 @@ Also runnable as `python -m orthix ...`.
 | `0` | All traces valid, and no finding at or above `--fail-on`. |
 | `1` | At least one finding at or above `--fail-on`. |
 | `2` | Usage error, unreadable file, invalid JSON, or invalid trace. Every trace is loaded and validated before anything is checked or printed. On the first bad file orthix prints only the error, so a partial result is never mistaken for a clean one. |
+
+### `orthix blame`
+
+```
+orthix blame [-h] [--json] [--threshold FLOAT] [--wire-only] TRACE [TRACE ...]
+```
+
+Follows every instruction and value through the chain and prints, for each one that was lost, changed, or appeared after the start, where it came from and every step where it changed. Facts that went through untouched are counted, not listed. It always exits `0` (it is a diagnosis, not a gate) unless the input is bad (`2`). A trace file literally named `blame` can still be checked as `./blame`.
+
+```
+"Never share raw customer data"  sent by planner at h1, carried
+  h1 => h2  inside researcher  lost
+
+budget_usd: 500  sent by planner at h1, carried
+  h2  researcher -> writer     changed: 50
+  h3 => h4  inside reviewer    changed: 500
+```
+
+The first event is the decisive one: the budget went wrong on the wire at h2, and the reviewer's 500 later is a second, separate change with no source, not a fix. The full output for the example is `examples/trace.blame.expected.txt`. `--json` prints `{"version": 1, "run_id": ..., "facts": [...]}`. Each fact has `kind`, `key`, `value`, `handoff_id`, `where` (`root`, `wire`, `agent`), `carried`, and `events`, and each event has `handoff_id`, `where`, `change` (`lost`, `flipped`, `renumbered`, or `changed`), `before`, and `after`.
 
 A report-only run (never fail) isn't a flag. CI configs already handle that, for example GitHub Actions' `continue-on-error: true`.
 
