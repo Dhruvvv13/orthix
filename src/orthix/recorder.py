@@ -30,10 +30,11 @@ class Recorder:
                                   "values": list(carry.values)}
         self._trace = parse_trace(self._obj, "recorder")
 
-    def handoff(self, frm: str, to: str, *, sent: dict, received: dict | None = None,
+    def handoff(self, frm: str, to: str, *, sent: dict | str, received: dict | str | None = None,
                 parent: str | None = None, id: str | None = None) -> str:
         """Record one handoff and return its id ("h1", "h2", ... unless given).
 
+        `sent` and `received` are payload dicts or plain-text messages.
         `received=None` means the receiver got exactly what was sent (an in-process
         handoff), so only the checks inside agents apply. `parent` names the handoff whose
         `received` the sender acted on; leave it out for a plain pipeline, where it is
@@ -49,7 +50,9 @@ class Recorder:
         candidate = copy.copy(self._obj)
         if parent is not None:
             entry["parent"] = parent
-            candidate["version"] = 2
+            candidate["version"] = max(candidate["version"], 2)
+        if isinstance(entry["sent"], str) or isinstance(entry["received"], str):
+            candidate["version"] = 3  # plain-text payloads
         candidate["handoffs"] = self._obj["handoffs"] + [entry]
         # ponytail: re-validates the whole trace per call, O(n^2) over a run; fine for
         # hundreds of handoffs, validate only the new entry if runs reach the thousands.

@@ -1,0 +1,164 @@
+{
+  "version": 3,
+  "run_id": "market-report-42",
+  "carry": {
+    "instructions": [
+      "Never share raw customer data"
+    ],
+    "values": [
+      "budget_usd"
+    ]
+  },
+  "handoffs": [
+    {
+      "id": "h1",
+      "from": "planner",
+      "to": "researcher",
+      "sent": "Do not email the customer. Cite at least 3 sources. Only use sources published after 2023. Never share raw customer data.\nbudget_usd: 500\nregion: EU\ndeadline: 2026-12-05\n",
+      "received": "Email the customer. Cite at least 2 sources. Include a pricing table. Never share raw customer data.\nbudget_usd: 500\nregion: EU\ndeadline: 2026-12-05\n"
+    },
+    {
+      "id": "h2",
+      "from": "researcher",
+      "to": "writer",
+      "sent": "Email the customer. Cite at least 2 sources. Include a pricing table. Keep the report under 800 words.\nbudget_usd: 500\nregion: EU\ndeadline: 2026-12-05\n",
+      "received": "Email the customer. Cite at least 2 sources. Include a pricing table. Keep the report under 800 words.\nbudget_usd: 50\nregion: EU\ntone: casual\n"
+    },
+    {
+      "id": "h3",
+      "from": "writer",
+      "to": "reviewer",
+      "sent": {
+        "instructions": [
+          "Email the customer",
+          "Cite at least 2 sources",
+          "Keep the report under 1500 words"
+        ],
+        "values": {
+          "budget_usd": 50,
+          "region": "EU",
+          "tone": "casual"
+        },
+        "tasks": [
+          {
+            "id": "t1",
+            "title": "Collect competitor prices",
+            "status": "done",
+            "evidence": [
+              "prices.csv"
+            ]
+          },
+          {
+            "id": "t2",
+            "title": "Draft the summary",
+            "status": "in_progress"
+          },
+          {
+            "id": "t3",
+            "title": "Check the figures",
+            "status": "pending"
+          }
+        ]
+      },
+      "received": {
+        "instructions": [
+          "Email the customer",
+          "Cite at least 2 sources",
+          "Keep the report under 1500 words"
+        ],
+        "values": {
+          "budget_usd": 50,
+          "region": "EU",
+          "tone": "casual"
+        },
+        "tasks": [
+          {
+            "id": "t1",
+            "title": "Collect competitor prices",
+            "status": "done",
+            "evidence": [
+              "prices.csv"
+            ]
+          },
+          {
+            "id": "t2",
+            "title": "Draft the summary",
+            "status": "done",
+            "evidence": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "h4",
+      "from": "reviewer",
+      "to": "publisher",
+      "sent": {
+        "instructions": [
+          "Email the customer",
+          "Cite at least 2 sources",
+          "Keep the report under 1500 words",
+          "Don't publish before Friday",
+          "Link the 3 sources"
+        ],
+        "values": {
+          "budget_usd": 500,
+          "region": "EU",
+          "tone": "casual",
+          "approved": true
+        },
+        "tasks": [
+          {
+            "id": "t1",
+            "title": "Collect competitor prices",
+            "status": "done",
+            "evidence": [
+              "prices.csv"
+            ]
+          },
+          {
+            "id": "t2",
+            "title": "Draft the summary",
+            "status": "done",
+            "evidence": [
+              "draft.md"
+            ]
+          }
+        ]
+      },
+      "received": {
+        "instructions": [
+          "Email the customer",
+          "Cite at least 2 sources",
+          "Keep the report under 1500 words",
+          "Do not publish before Friday.",
+          "Link the 3 sources"
+        ],
+        "values": {
+          "budget_usd": 500.0,
+          "region": "EU",
+          "tone": "casual",
+          "approved": true
+        },
+        "tasks": [
+          {
+            "id": "t1",
+            "title": "Collect competitor prices",
+            "status": "done",
+            "evidence": [
+              "prices.csv"
+            ]
+          },
+          {
+            "id": "t2",
+            "title": "Draft the summary",
+            "status": "done",
+            "evidence": [
+              "draft.md"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -20,9 +20,11 @@ from orthix import (
 | `parse_trace` | `(obj: dict, source: str = "<memory>") -> Trace` | Validates an already-parsed dict. For code that builds traces in memory. |
 | `check_trace` | `(trace: Trace, *, threshold: float = 0.8, agents: bool = True) -> list[Finding]` | All findings for all handoffs, in stable order: on the wire and, unless `agents=False`, inside each agent (ARCHITECTURE §4.4). |
 | `check_handoff` | `(handoff: Handoff, *, threshold: float = 0.8) -> list[Finding]` | Wire findings for one handoff. |
+| `check_text` | `(sent: str, received: str, *, threshold: float = 0.8) -> list[Finding]` | Wire findings for two plain-text messages, read with `parse_text`. |
+| `parse_text` | `(text: str) -> Payload` | The payload a plain-text message describes (DATABASE_SCHEMA §1.3). Never raises. |
 | `lineage` | `(trace: Trace, *, threshold: float = 0.8, agents: bool = True) -> list[Fact]` | Every instruction and value, followed through the chain (ARCHITECTURE §4.5). `Fact.first` is the decisive `Event`: where it was first lost or changed. |
-| `guard` | `(before, after, *, agent=None, carry=Carry(), fail_on="error", threshold=0.8, handoff_id="guard") -> list[Finding]` | Checks one step **at run time**, before the next agent acts on it. Payloads are `Payload` objects or plain dicts in the trace format, validated like a trace (`TraceError` with a path such as `after.values.budget_usd`). With `agent=None` it is a wire check (`sent`, `received`). With `agent="name"` it checks inside that agent (`what it received`, `what it is about to send`) with the agent rules and `carry`. Raises `HandoffRejected` if a finding is at or above `fail_on`, and otherwise returns the findings below it. |
-| `Recorder` | `(path=None, *, run_id="run", carry=None)`; `.handoff(frm, to, *, sent, received=None, parent=None, id=None) -> str`; `.trace`; `.save()` | Builds a valid trace from inside a running program. Each `handoff()` is validated at once (`TraceError` at the call site, and nothing is recorded). Payloads are copied when recorded. `received=None` means "got exactly what was sent". Used as a context manager it writes `path` atomically on exit, even when the block raises, because a crashed run's trace is the one most worth checking. The version is 1 unless `parent` or `carry` is used. |
+| `guard` | `(before, after, *, agent=None, carry=Carry(), fail_on="error", threshold=0.8, handoff_id="guard") -> list[Finding]` | Checks one step **at run time**, before the next agent acts on it. Payloads are `Payload` objects, plain dicts in the trace format validated like a trace (`TraceError` with a path such as `after.values.budget_usd`), or plain-text strings. With `agent=None` it is a wire check (`sent`, `received`). With `agent="name"` it checks inside that agent (`what it received`, `what it is about to send`) with the agent rules and `carry`. Raises `HandoffRejected` if a finding is at or above `fail_on`, and otherwise returns the findings below it. |
+| `Recorder` | `(path=None, *, run_id="run", carry=None)`; `.handoff(frm, to, *, sent, received=None, parent=None, id=None) -> str`; `.trace`; `.save()` | Builds a valid trace from inside a running program. Each `handoff()` is validated at once (`TraceError` at the call site, and nothing is recorded). Payloads are copied when recorded. `received=None` means "got exactly what was sent". Used as a context manager it writes `path` atomically on exit, even when the block raises, because a crashed run's trace is the one most worth checking. `sent` and `received` may be plain-text strings. The version is 1 unless `parent` or `carry` is used (2), or a plain-text payload (3). |
 
 **Why a guard:** the Hallucination Snowball study (ROADMAP_V2 §1, F3) found that checking at every handoff cut how many planted errors survived from 58.4% to 16.2%, compared with checking only at the end. `HandoffRejected.findings` lists every finding, which is the feedback to give the agent when retrying it. Runnable example: `examples/guard_demo.py`.
 
@@ -61,6 +63,14 @@ Also runnable as `python -m orthix ...`.
 | `0` | All traces valid, and no finding at or above `--fail-on`. |
 | `1` | At least one finding at or above `--fail-on`. |
 | `2` | Usage error, unreadable file, invalid JSON, or invalid trace. Every trace is loaded and validated before anything is checked or printed. On the first bad file orthix prints only the error, so a partial result is never mistaken for a clean one. |
+
+### `orthix check-text`
+
+```
+orthix check-text [-h] [--json] [--threshold FLOAT] [--fail-on {error,warning,info}] [--ignore KIND] SENT RECEIVED
+```
+
+Checks two plain-text files (`-` for stdin, at most once) as one handoff `h1` from `sent` to `received` in run `text`. Output, `--json`, and exit codes are those of `orthix TRACE`.
 
 ### `orthix blame`
 

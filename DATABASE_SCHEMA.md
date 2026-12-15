@@ -2,9 +2,9 @@
 
 v1 has **no database**. A trace file is the input record and the report is the output record, and both are versioned JSON. This document defines both formats, which act as orthix's schema, plus the SQLite schema to add later when history is needed.
 
-## 1. Trace format (input), versions 1 and 2
+## 1. Trace format (input), versions 1, 2 and 3
 
-Version 2 is version 1 plus two optional fields: `parent` on a handoff (§1.1) and `carry` on the trace (§1.2). Every version 1 trace is still valid.
+Version 2 is version 1 plus two optional fields: `parent` on a handoff (§1.1) and `carry` on the trace (§1.2). Version 3 also lets a payload be a plain-text string (§1.3). Every earlier trace is still valid.
 
 ### Example
 
@@ -41,7 +41,7 @@ Version 2 is version 1 plus two optional fields: `parent` on a handoff (§1.1) a
 | `version` | integer | yes | `1` or `2` |
 | `run_id` | string | no | Free text. Defaults to the file stem (`trace` for `trace.json`), or `stdin`. |
 | `handoffs` | array of Handoff | yes | Can be empty. |
-| `carry` | object | no, version 2 only | Facts that must survive every agent. See §1.2. |
+| `carry` | object | no, version 2 or later | Facts that must survive every agent. See §1.2. |
 
 **Handoff**
 
@@ -50,9 +50,9 @@ Version 2 is version 1 plus two optional fields: `parent` on a handoff (§1.1) a
 | `id` | string | yes | Non-empty. Unique within the trace. |
 | `from` | string | yes | Name of the sending agent. Non-empty. |
 | `to` | string | yes | Name of the receiving agent. Non-empty. |
-| `sent` | Payload | yes | What the sender passed on. |
-| `received` | Payload | yes | What the receiver actually got or acted on. |
-| `parent` | string or `null` | no, version 2 only | The id of the handoff whose `received` the sender acted on. See §1.1. |
+| `sent` | Payload, or string (version 3, §1.3) | yes | What the sender passed on. |
+| `received` | Payload, or string (version 3, §1.3) | yes | What the receiver actually got or acted on. |
+| `parent` | string or `null` | no, version 2 or later | The id of the handoff whose `received` the sender acted on. See §1.1. |
 
 **Payload** (all fields optional; a missing field means empty)
 
@@ -107,6 +107,20 @@ A trace is a set of chains. Each handoff's sender acted on what some earlier han
 ```
 
 Both lists are optional, and their items are non-empty strings. Dropping a carried fact inside an agent is an `error` instead of a `warning` (ARCHITECTURE §4.4). Instructions are matched by skeleton at `threshold`, values by key.
+
+### 1.3 Plain-text payloads (version 3)
+
+```json
+"sent": "Do not email the customer. Cite at least 3 sources.\nbudget_usd: 500\n"
+```
+
+A string `sent` or `received` is read by `orthix.text.parse_text` into the same `Payload` a JSON object gives:
+
+- A line `key: value` or `key = value` is a value when the key is one word (letters, digits, `_`, `.`, `-`; stored lowercased) and the value is a number (`1,500` allowed), `true`/`false` (any case), or at most three words. `500` is an int and `500.0` a float, as in JSON.
+- Any other line is split into sentences before a capital letter, digit, or quote, and each sentence is an instruction, without its final period. Bullets (`-`, `*`, `+`, `\u2022`, `1.`, `2)`) are removed first.
+- `#` headings and lines of at most four words ending in `:` are skipped. Text never produces tasks.
+
+A string payload in a version 1 or 2 trace is an error: `handoffs[0].sent: a plain-text payload requires "version": 3`.
 
 ### In-memory model (`model.py`)
 

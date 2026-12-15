@@ -5,13 +5,17 @@ import json
 import sys
 from collections import Counter
 from dataclasses import asdict
+from pathlib import Path
 
 from orthix import __version__
 from orthix.check import _RANK, KINDS, check_trace
 from orthix.lineage import (
     AGENT, CHANGED, FLIPPED, INSTRUCTION, LOST, RENUMBERED, ROOT, Fact, lineage,
 )
-from orthix.model import ERROR, INFO, WARNING, Finding, Trace, TraceError, _parse_bytes, load_trace
+from orthix.model import (
+    ERROR, INFO, WARNING, Finding, Handoff, Trace, TraceError, _parse_bytes, load_trace,
+)
+from orthix.text import parse_text
 
 SEVERITIES = (ERROR, WARNING, INFO)  # most to least severe
 
@@ -21,12 +25,18 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["blame"]:  # a trace file named "blame" can be given as ./blame
         return _blame(argv[1:])
+    if argv[:1] == ["check-text"]:
+        return _check_text(argv[1:])
     parser = _parser()
     args = parser.parse_args(argv)
     traces = _load_all(parser, args)
     if isinstance(traces, int):
         return traces
+    return _report(traces, args)
 
+
+def _report(traces: list[Trace], args: argparse.Namespace) -> int:
+    """Check and print every trace; the exit code for --fail-on."""
     _never_crash_on_encoding()
     ignored = set(args.ignore)
     fail_rank = _RANK[args.fail_on]
@@ -68,6 +78,47 @@ def _blame(argv: list[str]) -> int:
     return 0
 
 
+def _check_text(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="orthix check-text",
+        description="Check two plain-text messages: what was sent and what was received. "
+                    "Sentences become instructions; 'key: value' lines become values.",
+        epilog="Exit codes as for orthix: 0 clean, 1 findings at or above --fail-on, 2 bad input.",
+    )
+    parser.add_argument("sent", metavar="SENT", help="text file, or - for stdin")
+    parser.add_argument("received", metavar="RECEIVED", help="text file, or - for stdin")
+    parser.add_argument("--json", action="store_true", help="print a compact JSON report")
+    parser.add_argument("--threshold", type=float, default=0.8, metavar="FLOAT",
+                        help="instruction match similarity in (0, 1] (default: 0.8)")
+    _gate(parser)
+    args = parser.parse_args(argv)
+    if not 0 < args.threshold <= 1:
+        parser.error(f"argument --threshold: must be in (0, 1], got {args.threshold}")
+    if args.sent == args.received == "-":
+        parser.error("argument SENT/RECEIVED: '-' (stdin) can be given at most once")
+    texts = []
+    for path in (args.sent, args.received):
+        try:
+            data = sys.stdin.buffer.read() if path == "-" else Path(path).read_bytes()
+            texts.append(data.decode("utf-8-sig"))
+        except OSError as e:
+            return _fail(f"{path}: {e.strerror or e}")
+        except UnicodeDecodeError as e:
+            return _fail(f"{path}: not valid UTF-8 (byte 0x{data[e.start]:02x} at offset {e.start})")
+    sent, received = (parse_text(t) for t in texts)
+    trace = Trace(3, "text", (Handoff("h1", "sent", "received", sent, received),))
+    args.wire_only = True  # one handoff: there is no agent in between
+    return _report([trace], args)
+
+
+def _gate(parser: argparse.ArgumentParser) -> None:
+    """--fail-on and --ignore, shared by the check commands."""
+    parser.add_argument("--fail-on", choices=SEVERITIES, default=ERROR,
+                        help="lowest severity that makes the exit code 1 (default: error)")
+    parser.add_argument("--ignore", action="append", default=[], choices=KINDS, metavar="KIND",
+                        help="drop findings of this kind; repeatable. Kinds: " + ", ".join(KINDS))
+
+
 def _common(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
     """Arguments shared by the check and blame commands."""
     parser.add_argument("trace", metavar="TRACE", nargs="+",
@@ -107,13 +158,11 @@ def _parser() -> argparse.ArgumentParser:
         description="Check recorded multi-agent traces for handoff errors.",
         epilog="Exit codes: 0 no findings at or above --fail-on, 1 findings, "
                "2 usage error or invalid input. "
-               "See also: orthix blame TRACE (where each fact was first lost or changed).",
+               "See also: orthix blame TRACE (where each fact was first lost or changed), "
+               "orthix check-text SENT RECEIVED (two plain-text messages).",
     )
     _common(parser)
-    parser.add_argument("--fail-on", choices=SEVERITIES, default=ERROR,
-                        help="lowest severity that makes the exit code 1 (default: error)")
-    parser.add_argument("--ignore", action="append", default=[], choices=KINDS, metavar="KIND",
-                        help="drop findings of this kind; repeatable. Kinds: " + ", ".join(KINDS))
+    _gate(parser)
     return parser
 
 

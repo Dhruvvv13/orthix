@@ -162,6 +162,26 @@ agent warning lost_instruction "Do not email the customer" not passed on
 
 Each `handoff()` is validated immediately, so a mistake raises where it was made. `received` defaults to `sent` (an in-process handoff). The file is written atomically, and is written even if the run crashes, because a crashed run's trace is the one most worth checking.
 
+## Check plain-text messages: `orthix check-text`
+
+Most agents pass prose, not JSON. `check-text` compares two plain-text messages:
+
+```text
+$ cat sent.txt
+Do not email the customer. Cite at least 3 sources.
+- Keep the report under 800 words
+budget_usd: 500
+$ orthix check-text sent.txt received.txt
+orthix: run text | 1 handoff | 3 findings (3 error)
+
+h1  sent -> received
+  error    polarity_flip   "Do not email the customer" -> "Email the customer"
+  error    number_changed  "Cite at least 3 sources" -> "Cite at least 2 sources"
+  error    changed_value   budget_usd: 500 -> 50
+```
+
+Each sentence or bullet becomes an instruction, and a `key: value` line becomes a value when the value is a number, `true`/`false`, or at most three words. Headings and short labels such as `Constraints:` are skipped. From Python, use `orthix.check_text(sent, received)`. `guard` and `Recorder` also accept plain text, and a `"version": 3` trace may give any `sent` or `received` as a string ([examples/trace_text.json](https://github.com/Dhruvvv13/orthix/blob/main/examples/trace_text.json)). Tasks still need the JSON form.
+
 ## Writing a trace
 
 A trace is a JSON file. Each handoff says who sent it, who received it, and what was in it on each side:
@@ -314,6 +334,7 @@ orthix compares text; it does not understand it. Known gaps, measured in [BENCHM
 
 - **Similar-looking substitutions are often silent.** "Notify the sales team" -> "Notify the legal team" pairs as the same instruction, and within a pair only negation and numbers are compared.
 - **Heavy paraphrases raise false alarms.** Passive voice, reordered clauses, and synonyms can fall below the threshold and show up as one lost and one added instruction.
+- **Plain text is read line by line.** A `key: value` pair counts only on its own line, a sentence splits only before a capital letter or digit, and an abbreviation such as "Mr. Smith" splits a sentence.
 - **Numbers written as words** ("five") are not detected as numbers.
 - **Negation is a simple count.** An odd number of negation words means "negated", so "email no one except the manager" or "unless approved" can be misread.
 - **Units are not understood.** "500 USD" vs "500 EUR" only lowers the similarity score. Put amounts in `values` instead.

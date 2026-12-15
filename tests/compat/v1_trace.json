@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "run_id": "market-report-42",
+  "handoffs": [
+    {
+      "id": "h1",
+      "from": "planner",
+      "to": "researcher",
+      "sent": {
+        "instructions": [
+          "Do not email the customer",
+          "Cite at least 3 sources",
+          "Only use sources published after 2023"
+        ],
+        "values": {"budget_usd": 500, "region": "EU"}
+      },
+      "received": {
+        "instructions": [
+          "Email the customer",
+          "Cite at least 2 sources",
+          "Include a pricing table"
+        ],
+        "values": {"budget_usd": 500, "region": "EU"}
+      }
+    },
+    {
+      "id": "h2",
+      "from": "researcher",
+      "to": "writer",
+      "sent": {
+        "instructions": ["Keep the report under 800 words"],
+        "values": {"budget_usd": 500, "region": "EU", "deadline": "2026-12-05"}
+      },
+      "received": {
+        "instructions": ["Keep the report under 800 words."],
+        "values": {"budget_usd": 50, "region": "EU", "tone": "casual"}
+      }
+    },
+    {
+      "id": "h3",
+      "from": "writer",
+      "to": "reviewer",
+      "sent": {
+        "tasks": [
+          {"id": "t1", "title": "Collect competitor prices", "status": "done",
+           "evidence": ["prices.csv"]},
+          {"id": "t2", "title": "Draft the summary", "status": "in_progress"},
+          {"id": "t3", "title": "Check the figures", "status": "pending"}
+        ]
+      },
+      "received": {
+        "tasks": [
+          {"id": "t1", "title": "Collect competitor prices", "status": "done",
+           "evidence": ["prices.csv"]},
+          {"id": "t2", "title": "Draft the summary", "status": "done", "evidence": []}
+        ]
+      }
+    },
+    {
+      "id": "h4",
+      "from": "reviewer",
+      "to": "publisher",
+      "sent": {
+        "instructions": ["Don't publish before Friday", "Link the 3 sources"],
+        "values": {"budget_usd": 500, "approved": true},
+        "tasks": [
+          {"id": "t1", "title": "Collect competitor prices", "status": "done",
+           "evidence": ["prices.csv"]}
+        ]
+      },
+      "received": {
+        "instructions": ["Do not publish before Friday.", "Link the 3 sources"],
+        "values": {"budget_usd": 500.0, "approved": true},
+        "tasks": [
+          {"id": "t1", "title": "Collect competitor prices", "status": "done",
+           "evidence": ["prices.csv"]}
+        ]
+      }
+    }
+  ]
+}

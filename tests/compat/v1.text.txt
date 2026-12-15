@@ -1,0 +1,34 @@
+orthix: run market-report-42 | 4 handoffs | 21 findings (7 error, 10 warning, 4 info)
+
+h1  planner -> researcher
+  error    lost_instruction   "Only use sources published after 2023" not found in received (closest: "Cite at least 2 sources" at 0.35)
+  error    polarity_flip      "Do not email the customer" -> "Email the customer"
+  error    number_changed     "Cite at least 3 sources" -> "Cite at least 2 sources"
+  warning  added_instruction  "Include a pricing table" was not in sent
+
+h1 => h2  inside researcher
+  warning  lost_instruction   "Email the customer" not passed on (closest: "Keep the report under 800 words" at 0.38)
+  warning  lost_instruction   "Cite at least 2 sources" not passed on (closest: "Keep the report under 800 words" at 0.38)
+  warning  lost_instruction   "Include a pricing table" not passed on (closest: "Keep the report under 800 words" at 0.23)
+  info     added_value        deadline: "2026-12-05" was not in received
+
+h2  researcher -> writer
+  error    missing_value      deadline: "2026-12-05" missing in received
+  error    changed_value      budget_usd: 500 -> 50
+  info     added_value        tone: "casual" was not in sent
+
+h2 => h3  inside writer
+  warning  lost_instruction   "Keep the report under 800 words." not passed on
+  warning  missing_value      budget_usd: 50 not passed on
+  warning  missing_value      region: "EU" not passed on
+  warning  missing_value      tone: "casual" not passed on
+
+h3  writer -> reviewer
+  error    missing_task       task t3 "Check the figures" missing in received
+  warning  status_changed     task t2: in_progress -> done
+  error    unsupported_done   task t2 "Draft the summary" is done with no evidence
+
+h3 => h4  inside reviewer
+  info     added_value        budget_usd: 500 was not in received
+  info     added_value        approved: true was not in received
+  warning  missing_task       task t2 "Draft the summary" not passed on

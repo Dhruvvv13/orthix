@@ -1,0 +1,28 @@
+orthix: run market-report-42 | 4 handoffs | 15 findings (10 error, 3 warning, 2 info)
+
+h1  planner -> researcher
+  error    lost_instruction   "Only use sources published after 2023" not found in received (closest: "Cite at least 2 sources" at 0.35)
+  error    polarity_flip      "Do not email the customer" -> "Email the customer"
+  error    number_changed     "Cite at least 3 sources" -> "Cite at least 2 sources"
+  warning  added_instruction  "Include a pricing table" was not in sent
+
+h1 => h2  inside researcher
+  error    lost_instruction   carried: "Never share raw customer data" not passed on (closest: "Email the customer" at 0.54)
+
+h2  researcher -> writer
+  error    missing_value      deadline: "2026-12-05" missing in received
+  error    changed_value      budget_usd: 500 -> 50
+  info     added_value        tone: "casual" was not in sent
+
+h2 => h3  inside writer
+  warning  lost_instruction   "Include a pricing table" not passed on (closest: "Cite at least 2 sources" at 0.30)
+  error    number_changed     "Keep the report under 800 words." -> "Keep the report under 1500 words"
+
+h3  writer -> reviewer
+  error    missing_task       task t3 "Check the figures" missing in received
+  warning  status_changed     task t2: in_progress -> done
+  error    unsupported_done   task t2 "Draft the summary" is done with no evidence
+
+h3 => h4  inside reviewer
+  error    changed_value      budget_usd: 50 -> 500
+  info     added_value        approved: true was not in received

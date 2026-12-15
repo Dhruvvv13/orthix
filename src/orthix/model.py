@@ -87,7 +87,8 @@ class Finding:
 
 # --- Parsing and validation (DATABASE_SCHEMA section 1) ---------------------
 
-TRACE_VERSIONS = (1, 2)  # 2 adds the optional fields "parent" (handoff) and "carry" (trace)
+TRACE_VERSIONS = (1, 2, 3)  # 2 adds "parent" (handoff) and "carry" (trace);
+# 3 also allows a payload to be a plain-text string (see orthix.text)
 STATUSES = ("pending", "in_progress", "done", "failed")
 
 
@@ -210,7 +211,7 @@ def _trace(obj: Any, default_run_id: str) -> Trace:
         raise TraceError(f"expected integer, got {json.dumps(version)}", "version")
     if version not in TRACE_VERSIONS:
         raise TraceError(f"unsupported version {version} "
-                         f"(this orthix reads versions 1 and 2)", "version")
+                         f"(this orthix reads versions 1, 2 and 3)", "version")
     if version == 1 and "carry" in obj:
         raise TraceError('requires "version": 2', "carry")
     top = ("version", "run_id", "handoffs") + (("carry",) if version >= 2 else ())
@@ -250,8 +251,8 @@ def _handoff(obj: Any, path: str, version: int,
     handoff_id = _string(obj["id"], _join(path, "id"))
     from_agent = _string(obj["from"], _join(path, "from"))
     to_agent = _string(obj["to"], _join(path, "to"))
-    sent = _payload(obj["sent"], _join(path, "sent"))
-    received = _payload(obj["received"], _join(path, "received"))
+    sent = _payload_or_text(obj["sent"], _join(path, "sent"), version)
+    received = _payload_or_text(obj["received"], _join(path, "received"), version)
     if "parent" in obj:
         parent = _parent(obj["parent"], _join(path, "parent"), from_agent, earlier)
     elif previous is not None and previous.to_agent == from_agent:
@@ -275,6 +276,15 @@ def _parent(value: Any, path: str, from_agent: str,
         raise TraceError(f"{json.dumps(value)} was received by {json.dumps(receiver)}, "
                          f"but this handoff is from {json.dumps(from_agent)}", path)
     return value
+
+
+def _payload_or_text(obj: Any, path: str, version: int) -> Payload:
+    if isinstance(obj, str):
+        if version < 3:
+            raise TraceError('a plain-text payload requires "version": 3', path)
+        from orthix.text import parse_text  # here, not at the top: text imports model
+        return parse_text(obj)
+    return _payload(obj, path)
 
 
 def _payload(obj: Any, path: str) -> Payload:
