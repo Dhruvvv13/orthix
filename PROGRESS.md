@@ -217,3 +217,38 @@ Each of these stops a wrong result that would otherwise go unreported:
 - Tagged `v0.1.0`, with a GitHub release carrying both files: https://github.com/Dhruvvv13/orthix/releases/tag/v0.1.0
 - Checked after upload: `pip install orthix==0.1.0` from PyPI in a fresh venv, then the README check against that install. All 8 snippets matched.
 - PyPI never accepts the same version twice, so the next fix ships as `0.1.1`.
+
+# v0.2.0
+
+Plan: [ROADMAP_V2.md](ROADMAP_V2.md). Decisions D1 (`warning` by default, plus `carry`) and D2 (`version: 2` only for the new fields) were approved with the roadmap on 2026-12-15.
+
+| Phase | Status | Commit |
+| --- | --- | --- |
+| 1. Trace format v2 (`parent`) | Approved | `v2 phase 1` |
+| 2. Custody check inside the agent | | |
+| 3. Lineage and `orthix blame` | | |
+| 4. Runtime guard | | |
+| 5. `Recorder` | | |
+| 6. orthix-bench | | |
+| 7. Docs and release 0.2.0 | | |
+
+## v2 Phase 1: Trace format v2 (2026-12-15)
+
+**Built**
+- `src/orthix/model.py`:
+  - `Handoff.parent: str | None` (last field, default `None`, so existing constructors are unchanged).
+  - `TRACE_VERSIONS = (1, 2)`. Version 2 allows an optional handoff field `parent`: an earlier handoff's id, or `null` for an explicit root.
+  - Inference for every version: with no `parent`, if the previous handoff's `to` equals this handoff's `from`, that handoff is the parent. So the v1 example becomes one chain, h1 -> h2 -> h3 -> h4, with no file change.
+  - Validation: the parent must be *earlier* in the list (which rules out cycles and self-reference without a graph search), and its `to` must equal this handoff's `from`. `parent` in a version 1 trace gives `requires "version": 2` instead of a generic unknown-field error.
+- `tests/test_model.py`: a `ParentTest` class (7 tests: inference on v1 and v2, the example as one chain, explicit fan-out and fan-in, explicit overriding inference, `null` stopping inference, v2 without parents checking like v1, and the in-memory default) and 8 new invalid cases with exact path and message. The old "version 2 unsupported" case now uses version 3.
+- Docs: DATABASE_SCHEMA §1 and new §1.1 (chains), ARCHITECTURE compatibility line.
+
+**Verified**
+- `python -m unittest discover -s tests`: 106 tests OK on Python 3.12, and on 3.14 in a fresh venv with `pip install -e .`.
+- The golden test is unchanged: parents don't affect any v1 finding yet.
+- **Mutation check:** 13 deliberate bugs in the new code (inference off, inference without the `to == from` check, comparing `from` instead, explicit parent ignored, `null` rejected, later or unknown parents allowed, receiver check removed, v1 accepting `parent` in two different ways, version 2 rejected, earlier handoffs not recorded, "previous" taken as the first handoff, receiver read from `from`). 13 of 13 caught on the first run.
+
+**Decisions made in this phase**
+- `carry` (D1) is left to Phase 2, where it is first used. Adding it now would be a schema field that nothing reads.
+- The README is unchanged on purpose: it describes 0.1.0, which is what `pip install orthix` gives. It gets updated in Phase 7 with the release.
+- The inferred parent is stored on `Handoff`, so later phases read a single field. Inference happens in `parse_trace`, so a `Trace` built in memory has the parents it was given.

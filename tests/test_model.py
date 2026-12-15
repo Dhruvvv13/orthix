@@ -41,6 +41,63 @@ def edited(edit) -> dict:
     return obj
 
 
+def next_handoff(hid: str, frm: str, to: str, **extra) -> dict:
+    return {"id": hid, "from": frm, "to": to, "sent": {}, "received": {}, **extra}
+
+
+def parents(version: int, *handoffs: dict) -> dict:
+    trace = parse_trace({"version": version, "handoffs": list(handoffs)})
+    return {h.id: h.parent for h in trace.handoffs}
+
+
+class ParentTest(unittest.TestCase):
+    """Trace version 2: explicit parents, and the parents inferred for every version."""
+
+    def test_inferred_when_receiver_sends_next(self):
+        for version in (1, 2):
+            with self.subTest(version=version):
+                self.assertEqual(parents(version,
+                                         next_handoff("h1", "planner", "researcher"),
+                                         next_handoff("h2", "researcher", "writer"),
+                                         next_handoff("h3", "planner", "reviewer")),
+                                 {"h1": None, "h2": "h1", "h3": None})
+
+    def test_example_trace_is_one_chain(self):
+        path = os.path.join(os.path.dirname(__file__), "..", "examples", "trace.json")
+        trace = load_trace(path)
+        self.assertEqual([h.parent for h in trace.handoffs], [None, "h1", "h2", "h3"])
+
+    def test_explicit_fan_out_and_fan_in(self):
+        # A lead agent briefs two subagents in parallel; each reports back.
+        self.assertEqual(parents(2,
+                                 next_handoff("h1", "user", "lead"),
+                                 next_handoff("h2", "lead", "s1", parent="h1"),
+                                 next_handoff("h3", "lead", "s2", parent="h1"),
+                                 next_handoff("h4", "s1", "lead", parent="h2"),
+                                 next_handoff("h5", "s2", "lead", parent="h3")),
+                         {"h1": None, "h2": "h1", "h3": "h1", "h4": "h2", "h5": "h3"})
+
+    def test_explicit_parent_overrides_inference(self):
+        self.assertEqual(parents(2,
+                                 next_handoff("h1", "x", "b"),
+                                 next_handoff("h2", "y", "b"),
+                                 next_handoff("h3", "b", "z", parent="h1")),
+                         {"h1": None, "h2": None, "h3": "h1"})
+
+    def test_explicit_null_starts_a_chain(self):
+        self.assertEqual(parents(2,
+                                 next_handoff("h1", "a", "b"),
+                                 next_handoff("h2", "b", "c", parent=None)),
+                         {"h1": None, "h2": None})
+
+    def test_version_2_without_parents_checks_like_version_1(self):
+        self.assertEqual(check_trace(parse_trace(dict(VALID, version=2))),
+                         check_trace(parse_trace(VALID)))
+
+    def test_in_memory_handoff_defaults_to_no_parent(self):
+        self.assertIsNone(Handoff("h", "a", "b").parent)
+
+
 class ValidTraceTest(unittest.TestCase):
     def test_schema_example_parses_to_the_model(self):
         trace = parse_trace(VALID)
@@ -106,8 +163,31 @@ class InvalidTraceTest(unittest.TestCase):
          "expected integer, got true"),
         ("version float", lambda t, h, s: t.update(version=1.0), "version",
          "expected integer, got 1.0"),
-        ("version 2", lambda t, h, s: t.update(version=2, extra=1), "version",
-         "unsupported version 2 (this orthix reads version 1)"),
+        ("version 3", lambda t, h, s: t.update(version=3, extra=1), "version",
+         "unsupported version 3 (this orthix reads versions 1 and 2)"),
+        ("parent in version 1", lambda t, h, s: h.update(parent=None), "handoffs[0].parent",
+         'requires "version": 2'),
+        ("v2 unknown field lists parent", lambda t, h, s: (t.update(version=2),
+                                                           h.update(form="x")),
+         "handoffs[0].form",
+         "unknown field (expected one of: id, from, to, sent, received, parent)"),
+        ("parent unknown", lambda t, h, s: (t.update(version=2), h.update(parent="hx")),
+         "handoffs[0].parent", 'no earlier handoff has id "hx"'),
+        ("parent is itself", lambda t, h, s: (t.update(version=2), h.update(parent="h1")),
+         "handoffs[0].parent", 'no earlier handoff has id "h1"'),
+        ("parent comes later", lambda t, h, s: (
+            t.update(version=2), h.update(parent="h2"),
+            t["handoffs"].append(next_handoff("h2", "researcher", "writer"))),
+         "handoffs[0].parent", 'no earlier handoff has id "h2"'),
+        ("parent number", lambda t, h, s: (t.update(version=2), h.update(parent=1)),
+         "handoffs[0].parent", "expected string, got number"),
+        ("parent empty", lambda t, h, s: (t.update(version=2), h.update(parent=" ")),
+         "handoffs[0].parent", "must not be empty"),
+        ("parent received by another agent", lambda t, h, s: (
+            t.update(version=2),
+            t["handoffs"].append(next_handoff("h2", "writer", "editor", parent="h1"))),
+         "handoffs[1].parent",
+         '"h1" was received by "researcher", but this handoff is from "writer"'),
         ("unknown top-level field", lambda t, h, s: t.update(handoff=[]), "handoff",
          "unknown field (expected one of: version, run_id, handoffs)"),
         ("handoffs missing", lambda t, h, s: t.pop("handoffs"), "handoffs",

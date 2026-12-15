@@ -41,6 +41,9 @@ class Handoff:
     to_agent: str  # "to" in JSON
     sent: Payload = field(default_factory=Payload)
     received: Payload = field(default_factory=Payload)
+    # The handoff whose `received` the sender acted on: explicit in a version 2 trace,
+    # else inferred by parse_trace. None means this handoff starts a chain.
+    parent: str | None = None
 
 
 @dataclass(frozen=True)
@@ -71,7 +74,7 @@ class Finding:
 
 # --- Parsing and validation (DATABASE_SCHEMA section 1) ---------------------
 
-TRACE_VERSION = 1
+TRACE_VERSIONS = (1, 2)  # 2 adds the optional handoff field "parent"
 STATUSES = ("pending", "in_progress", "done", "failed")
 
 
@@ -192,9 +195,9 @@ def _trace(obj: Any, default_run_id: str) -> Trace:
     version = obj["version"]
     if type(version) is not int:
         raise TraceError(f"expected integer, got {json.dumps(version)}", "version")
-    if version != TRACE_VERSION:
+    if version not in TRACE_VERSIONS:
         raise TraceError(f"unsupported version {version} "
-                         f"(this orthix reads version {TRACE_VERSION})", "version")
+                         f"(this orthix reads versions 1 and 2)", "version")
     _fields(obj, "", ("version", "run_id", "handoffs"), ("version", "handoffs"))
 
     run_id = (_string(obj["run_id"], "run_id", nonempty=False)
@@ -202,26 +205,54 @@ def _trace(obj: Any, default_run_id: str) -> Trace:
     handoffs = _expect(obj["handoffs"], "array", "handoffs")
 
     parsed: list[Handoff] = []
-    seen: set[str] = set()
+    seen: dict[str, Handoff] = {}
     for i, item in enumerate(handoffs):
-        handoff = _handoff(item, f"handoffs[{i}]")
+        path = f"handoffs[{i}]"
+        handoff = _handoff(item, path, version, seen, parsed[-1] if parsed else None)
         if handoff.id in seen:
-            raise TraceError(f"duplicate id {json.dumps(handoff.id)}", f"handoffs[{i}].id")
-        seen.add(handoff.id)
+            raise TraceError(f"duplicate id {json.dumps(handoff.id)}", f"{path}.id")
+        seen[handoff.id] = handoff
         parsed.append(handoff)
     return Trace(version, run_id, tuple(parsed))
 
 
-def _handoff(obj: Any, path: str) -> Handoff:
-    fields = ("id", "from", "to", "sent", "received")
-    _fields(obj, path, fields, fields)
-    return Handoff(
-        id=_string(obj["id"], _join(path, "id")),
-        from_agent=_string(obj["from"], _join(path, "from")),
-        to_agent=_string(obj["to"], _join(path, "to")),
-        sent=_payload(obj["sent"], _join(path, "sent")),
-        received=_payload(obj["received"], _join(path, "received")),
-    )
+_HANDOFF_FIELDS = ("id", "from", "to", "sent", "received")
+
+
+def _handoff(obj: Any, path: str, version: int,
+             earlier: dict[str, Handoff], previous: Handoff | None) -> Handoff:
+    if version == 1 and isinstance(obj, dict) and "parent" in obj:
+        raise TraceError('requires "version": 2', _join(path, "parent"))
+    fields = _HANDOFF_FIELDS + (("parent",) if version >= 2 else ())
+    _fields(obj, path, fields, _HANDOFF_FIELDS)
+    handoff_id = _string(obj["id"], _join(path, "id"))
+    from_agent = _string(obj["from"], _join(path, "from"))
+    to_agent = _string(obj["to"], _join(path, "to"))
+    sent = _payload(obj["sent"], _join(path, "sent"))
+    received = _payload(obj["received"], _join(path, "received"))
+    if "parent" in obj:
+        parent = _parent(obj["parent"], _join(path, "parent"), from_agent, earlier)
+    elif previous is not None and previous.to_agent == from_agent:
+        parent = previous.id  # the agent that just received is the one sending now
+    else:
+        parent = None
+    return Handoff(handoff_id, from_agent, to_agent, sent, received, parent)
+
+
+def _parent(value: Any, path: str, from_agent: str,
+            earlier: dict[str, Handoff]) -> str | None:
+    """An explicit parent: null (a chain starts here) or an earlier handoff's id."""
+    if value is None:
+        return None
+    _string(value, path)
+    # "Earlier" rules out cycles and self-reference without a graph search.
+    if value not in earlier:
+        raise TraceError(f"no earlier handoff has id {json.dumps(value)}", path)
+    receiver = earlier[value].to_agent
+    if receiver != from_agent:
+        raise TraceError(f"{json.dumps(value)} was received by {json.dumps(receiver)}, "
+                         f"but this handoff is from {json.dumps(from_agent)}", path)
+    return value
 
 
 def _payload(obj: Any, path: str) -> Payload:

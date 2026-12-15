@@ -2,7 +2,9 @@
 
 v1 has **no database**. A trace file is the input record and the report is the output record, and both are versioned JSON. This document defines both formats, which act as orthix's schema, plus the SQLite schema to add later when history is needed.
 
-## 1. Trace format (input), version 1
+## 1. Trace format (input), versions 1 and 2
+
+Version 2 is version 1 plus one optional handoff field, `parent` (§1.1). Every version 1 trace is still valid.
 
 ### Example
 
@@ -36,7 +38,7 @@ v1 has **no database**. A trace file is the input record and the report is the o
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `version` | integer | yes | Must be `1` |
+| `version` | integer | yes | `1` or `2` |
 | `run_id` | string | no | Free text. Defaults to the file stem (`trace` for `trace.json`), or `stdin`. |
 | `handoffs` | array of Handoff | yes | Can be empty. |
 
@@ -49,6 +51,7 @@ v1 has **no database**. A trace file is the input record and the report is the o
 | `to` | string | yes | Name of the receiving agent. Non-empty. |
 | `sent` | Payload | yes | What the sender passed on. |
 | `received` | Payload | yes | What the receiver actually got or acted on. |
+| `parent` | string or `null` | no, version 2 only | The id of the handoff whose `received` the sender acted on. See §1.1. |
 
 **Payload** (all fields optional; a missing field means empty)
 
@@ -72,7 +75,7 @@ v1 has **no database**. A trace file is the input record and the report is the o
 - Unknown fields are **rejected**, so a typo such as `"instruction"` fails loudly instead of silently checking nothing. This rule is what keeps a misspelled field from giving a false "clean" report.
 - Booleans are not numbers: `true` in `values` is compared as a boolean, never as `1`.
 - Every error message names its path, for example `handoffs[0].received.tasks[0].status: "finished" is not one of pending, in_progress, done, failed`.
-- `version` is checked first, and must be the integer `1` (not `"1"`, `1.0`, or `true`). A newer trace may carry fields this version doesn't know, so it gets a version error rather than an unknown-field error.
+- `version` is checked first, and must be the integer `1` or `2` (not `"1"`, `1.0`, or `true`). A newer trace may carry fields this version doesn't know, so it gets a version error rather than an unknown-field error.
 - Handoff ids are unique within the trace. Required strings (`id`, `from`, `to`, task `id` and `status`, each instruction, each evidence item) must be non-empty after trimming. `run_id` and `title` may be empty.
 - Three rules beyond the field tables. Each one stops a wrong result that would otherwise go unreported:
   - **No `NaN` or `Infinity`** in `values`. Python's `json` accepts them, and because `NaN != NaN`, an unchanged value would be reported as `changed_value`.
@@ -81,11 +84,26 @@ v1 has **no database**. A trace file is the input record and the report is the o
 - Input is read as bytes and decoded as UTF-8, with or without a BOM. Invalid UTF-8, malformed JSON (reported as `line L column C`), and nesting deep enough to exhaust Python's recursion limit all raise `TraceError`, never a traceback.
 - Error format: `{source}: {path}: {message}`. Empty parts are skipped, so for example an error at the root has no path.
 
+### 1.1 Chains: `parent` (version 2)
+
+A trace is a set of chains. Each handoff's sender acted on what some earlier handoff delivered, and `parent` names that handoff. Phase 2 uses it to compare what an agent **received** with what it **sent next**.
+
+- **Explicit:** `"parent": "h1"` must name an **earlier** handoff in the list, which rules out cycles and self-reference without a graph search. That handoff's `to` must equal this handoff's `from`.
+- **Explicit root:** `"parent": null` means a chain starts here.
+- **Inferred**, for every version: if `parent` is absent and the previous handoff's `to` equals this handoff's `from`, the parent is the previous handoff. Otherwise the handoff starts a chain. A plain pipeline (`a -> b`, `b -> c`, ...) needs no `parent` fields at all.
+- Fan-out needs explicit parents: a lead agent that briefs two subagents writes `"parent": "h1"` on both, because the second brief does not directly follow the handoff that reached the lead.
+- `parent` in a version 1 trace is rejected with `requires "version": 2`.
+
+| Error | Path and message |
+| --- | --- |
+| Unknown, later, or own id | `handoffs[0].parent: no earlier handoff has id "hx"` |
+| Wrong agent | `handoffs[1].parent: "h1" was received by "researcher", but this handoff is from "writer"` |
+
 ### In-memory model (`model.py`)
 
 ```
 Trace(version: int, run_id: str, handoffs: tuple[Handoff, ...])
-Handoff(id: str, from_agent: str, to_agent: str, sent: Payload, received: Payload)
+Handoff(id: str, from_agent: str, to_agent: str, sent: Payload, received: Payload, parent: str | None)
 Payload(instructions: tuple[str, ...], values: dict[str, int | float | str | bool], tasks: tuple[Task, ...])
 Task(id: str, title: str, status: str, evidence: tuple[str, ...])
 Finding(handoff_id: str, kind: str, severity: str, message: str, detail: dict)
