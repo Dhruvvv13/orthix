@@ -1,0 +1,34 @@
+orthix blame: run market-report-42 | 13 facts | 8 changed or lost | 6 added after the start
+
+"Do not email the customer"  sent by planner at h1
+  h1  planner -> researcher    flipped: "Email the customer"
+
+"Cite at least 3 sources"  sent by planner at h1
+  h1  planner -> researcher    numbers changed: "Cite at least 2 sources"
+
+"Only use sources published after 2023"  sent by planner at h1
+  h1  planner -> researcher    lost
+
+"Never share raw customer data"  sent by planner at h1, carried
+  h1 => h2  inside researcher  lost
+
+budget_usd: 500  sent by planner at h1, carried
+  h2  researcher -> writer     changed: 50
+  h3 => h4  inside reviewer    changed: 500
+
+deadline: "2026-12-05"  sent by planner at h1
+  h2  researcher -> writer     lost
+
+"Include a pricing table"  added on the wire at h1 (planner -> researcher)
+  h2 => h3  inside writer      lost
+
+"Keep the report under 800 words"  added inside researcher at h2
+  h2 => h3  inside writer      numbers changed: "Keep the report under 1500 words"
+
+tone: "casual"  added on the wire at h2 (researcher -> writer)
+
+"Don't publish before Friday"  added inside reviewer at h4
+
+"Link the 3 sources"  added inside reviewer at h4
+
+approved: true  added inside reviewer at h4

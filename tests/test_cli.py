@@ -17,6 +17,7 @@ from test_model import VALID
 EXAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "examples")
 EXAMPLE_TRACE = os.path.join(EXAMPLES, "trace.json")
 EXAMPLE_EXPECTED = os.path.join(EXAMPLES, "trace.expected.txt")
+EXAMPLE_BLAME = os.path.join(EXAMPLES, "trace.blame.expected.txt")
 
 EXPECTED_TEXT = """\
 orthix: run demo-1 | 1 handoff | 4 findings (3 error, 1 warning)
@@ -279,6 +280,52 @@ class GoldenTest(unittest.TestCase):
         for entry in got:
             del entry["from"], entry["to"]
         self.assertEqual((code, got), (1, wire))
+
+
+class BlameTest(CliTestCase):
+    def test_example_matches_expected_file_exactly(self):
+        with open(EXAMPLE_BLAME, encoding="utf-8") as fh:
+            expected = fh.read()
+        self.assertEqual(run("blame", EXAMPLE_TRACE), (0, expected, ""))
+
+    def test_clean_trace_lists_nothing(self):
+        out = run("blame", self.write(CLEAN, "clean.json"))[1]
+        self.assertEqual(out, "orthix blame: run clean | 1 fact | 0 changed or lost | "
+                              "0 added after the start\n")
+
+    def test_json(self):
+        code, out, err = run("blame", EXAMPLE_TRACE, "--json")
+        self.assertEqual((code, err, out.count("\n")), (0, "", 1))
+        report = json.loads(out)
+        self.assertEqual(list(report), ["version", "run_id", "facts"])
+        budget = next(f for f in report["facts"] if f["key"] == "budget_usd")
+        self.assertEqual(budget, {
+            "kind": "value", "key": "budget_usd", "value": 500, "handoff_id": "h1",
+            "where": "root", "carried": True, "events": [
+                {"handoff_id": "h2", "where": "wire", "change": "changed",
+                 "before": 500, "after": 50},
+                {"handoff_id": "h4", "where": "agent", "change": "changed",
+                 "before": 50, "after": 500}]})
+
+    def test_threshold_is_passed_through(self):
+        # At 0.3, unrelated instructions pair up, so fewer facts are lost or added.
+        default = run("blame", EXAMPLE_TRACE)[1].splitlines()[0]
+        low = run("blame", EXAMPLE_TRACE, "--threshold", "0.3")[1].splitlines()[0]
+        self.assertNotEqual(default, low)
+
+    def test_wire_only(self):
+        out = run("blame", EXAMPLE_TRACE, "--wire-only")[1]
+        self.assertNotIn("inside", out)
+
+    def test_bad_input_and_usage(self):
+        self.assertEqual(run("blame", self.write([], "bad.json"))[0], 2)
+        self.assertEqual(run("blame", EXAMPLE_TRACE, "--fail-on", "error")[0], 2)
+        self.assertEqual(run("blame", EXAMPLE_TRACE, "--threshold", "0")[0], 2)
+        self.assertEqual(run("blame")[0], 2)
+
+    def test_check_still_reads_a_file_named_blame_via_a_path(self):
+        path = self.write(CLEAN, "blame")
+        self.assertEqual(run(path)[0], 0)
 
 
 class EncodingTest(CliTestCase):
