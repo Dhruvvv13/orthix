@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from orthix import (
-    Handoff, Payload, Task, Trace, TraceError, check_trace, load_trace, parse_trace,
+    Carry, Handoff, Payload, Task, Trace, TraceError, check_trace, load_trace, parse_trace,
 )
 
 # The example from DATABASE_SCHEMA section 1.
@@ -94,6 +94,13 @@ class ParentTest(unittest.TestCase):
         self.assertEqual(check_trace(parse_trace(dict(VALID, version=2))),
                          check_trace(parse_trace(VALID)))
 
+    def test_carry_parses(self):
+        trace = parse_trace(dict(VALID, version=2, carry={"instructions": ["Do not email"],
+                                                          "values": ["budget_usd"]}))
+        self.assertEqual(trace.carry, Carry(("Do not email",), ("budget_usd",)))
+        self.assertEqual(parse_trace(VALID).carry, Carry())
+        self.assertEqual(parse_trace(dict(VALID, version=2, carry={})).carry, Carry())
+
     def test_in_memory_handoff_defaults_to_no_parent(self):
         self.assertIsNone(Handoff("h", "a", "b").parent)
 
@@ -165,6 +172,19 @@ class InvalidTraceTest(unittest.TestCase):
          "expected integer, got 1.0"),
         ("version 3", lambda t, h, s: t.update(version=3, extra=1), "version",
          "unsupported version 3 (this orthix reads versions 1 and 2)"),
+        ("carry in version 1", lambda t, h, s: t.update(carry={}), "carry",
+         'requires "version": 2'),
+        ("v2 unknown top-level field lists carry", lambda t, h, s: t.update(version=2, x=1),
+         "x", "unknown field (expected one of: version, run_id, handoffs, carry)"),
+        ("carry not object", lambda t, h, s: t.update(version=2, carry=[]), "carry",
+         "expected object, got array"),
+        ("carry typo", lambda t, h, s: t.update(version=2, carry={"value": []}), "carry.value",
+         "unknown field (expected one of: instructions, values)"),
+        ("carry instruction empty", lambda t, h, s: t.update(version=2,
+                                                             carry={"instructions": [""]}),
+         "carry.instructions[0]", "must not be empty"),
+        ("carry value key number", lambda t, h, s: t.update(version=2, carry={"values": [1]}),
+         "carry.values[0]", "expected string, got number"),
         ("parent in version 1", lambda t, h, s: h.update(parent=None), "handoffs[0].parent",
          'requires "version": 2'),
         ("v2 unknown field lists parent", lambda t, h, s: (t.update(version=2),

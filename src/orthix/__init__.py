@@ -5,12 +5,12 @@ __version__ = "0.1.0"
 from orthix.check import check_handoff, check_trace
 from orthix.model import (
     ERROR, INFO, WARNING,
-    Finding, Handoff, Payload, Task, Trace, TraceError,
+    Carry, Finding, Handoff, Payload, Task, Trace, TraceError,
     load_trace, parse_trace,
 )
 
 __all__ = [
     "ERROR", "INFO", "WARNING",
-    "Finding", "Handoff", "Payload", "Task", "Trace", "TraceError",
+    "Carry", "Finding", "Handoff", "Payload", "Task", "Trace", "TraceError",
     "check_handoff", "check_trace", "load_trace", "parse_trace",
 ]

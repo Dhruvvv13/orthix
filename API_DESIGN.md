@@ -18,12 +18,12 @@ from orthix import (
 | --- | --- | --- |
 | `load_trace` | `(path: str \| os.PathLike) -> Trace` | Reads UTF-8 JSON and validates it. Raises `TraceError` (invalid JSON or schema) or `OSError` (file problems). |
 | `parse_trace` | `(obj: dict, source: str = "<memory>") -> Trace` | Validates an already-parsed dict. For code that builds traces in memory. |
-| `check_trace` | `(trace: Trace, *, threshold: float = 0.8) -> list[Finding]` | All findings for all handoffs, in stable order. |
-| `check_handoff` | `(handoff: Handoff, *, threshold: float = 0.8) -> list[Finding]` | Findings for one handoff. |
+| `check_trace` | `(trace: Trace, *, threshold: float = 0.8, agents: bool = True) -> list[Finding]` | All findings for all handoffs, in stable order: on the wire and, unless `agents=False`, inside each agent (ARCHITECTURE §4.4). |
+| `check_handoff` | `(handoff: Handoff, *, threshold: float = 0.8) -> list[Finding]` | Wire findings for one handoff. |
 
 **Types**
 
-- `Finding` has fields `handoff_id`, `kind`, `severity`, `message`, `detail`, and a method `to_dict()`. That method gives the report entry without `from`/`to`, which the CLI adds from the handoff.
+- `Finding` has fields `handoff_id`, `kind`, `severity`, `message`, `detail`, `where` (`"wire"` or `"agent"`), and a method `to_dict()`. That method gives the report entry without `from`/`to`, which the CLI adds from the handoff.
 - Severity constants are `ERROR = "error"`, `WARNING = "warning"`, `INFO = "info"`. They are plain strings, so `f.severity == "error"` works.
 - `TraceError(ValueError)` carries `.path` (for example `handoffs[0].sent.values.budget_usd`) and `.source` (file name). `str(e)` gives `trace.json: handoffs[0].sent.values.budget_usd: null is not allowed`.
 - `threshold` must satisfy `0 < threshold <= 1`. Otherwise `ValueError` is raised.
@@ -34,7 +34,7 @@ from orthix import (
 
 ```
 orthix [-h] [--version] [--json] [--fail-on {error,warning,info}]
-       [--threshold FLOAT] [--ignore KIND] TRACE [TRACE ...]
+       [--threshold FLOAT] [--wire-only] [--ignore KIND] TRACE [TRACE ...]
 ```
 
 | Argument | Default | Meaning |
@@ -43,6 +43,7 @@ orthix [-h] [--version] [--json] [--fail-on {error,warning,info}]
 | `--json` | off | Machine-readable report: one compact JSON object per trace, one per line (JSON Lines), even for a single trace. |
 | `--fail-on` | `error` | Lowest severity that makes the exit code `1`. |
 | `--threshold` | `0.8` | Instruction match similarity, in (0, 1]. |
+| `--wire-only` | off | Check only `sent` vs `received` in each handoff, as v0.1 did. For traces whose `sent` records only what changed. |
 | `--ignore KIND` | none | Drop findings of this kind. Can be repeated. An unknown kind is a usage error (exit `2`), so a typo fails loudly. |
 | `--version` | — | Prints `orthix X.Y.Z`. |
 
@@ -70,6 +71,7 @@ h1  planner -> researcher
   error    unsupported_done  task t1 "Find pricing data" is done with no evidence
 ```
 
+- Agent findings get their own block before the handoff's wire block, headed `{parent} => {id}  inside {agent}`, for example `h1 => h2  inside researcher` (see `examples/trace.expected.txt`).
 - Header format: `orthix: run {run_id} | {n} handoff(s) | {k} finding(s) ({counts})`. Counts list only non-zero severities, in the order error, warning, info.
 - Handoffs with no findings are left out of the text report. A clean trace prints `orthix: run demo-1 | 1 handoff | no findings`.
 - Severity and kind columns are padded for alignment. There is no color in v1. Long instruction text is shown in full (no truncation), because a cut-off instruction hides the very change being reported.

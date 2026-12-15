@@ -1,4 +1,5 @@
-"""Matching and rules: compare what was sent with what was received in one handoff.
+"""Matching and rules: compare what was sent with what was received in one handoff
+(the wire), and what an agent received with what it passed on (inside the agent).
 
 Pure functions only: nothing here reads files or prints.
 """
@@ -7,7 +8,7 @@ import json
 from difflib import SequenceMatcher
 
 from orthix.extract import is_negated, numbers, skeleton
-from orthix.model import ERROR, INFO, WARNING, Finding, Handoff, Trace, Value
+from orthix.model import ERROR, INFO, WARNING, Finding, Handoff, Payload, Trace, Value
 
 # Every finding kind, in rule-catalog order (ARCHITECTURE 4.3).
 KINDS = (
@@ -99,22 +100,67 @@ def _check_threshold(threshold: float) -> None:
         raise ValueError(f"threshold must be in (0, 1], got {threshold!r}")
 
 
-def check_trace(trace: Trace, *, threshold: float = 0.8) -> list[Finding]:
-    """All findings for every handoff, in handoff order."""
+def check_trace(trace: Trace, *, threshold: float = 0.8, agents: bool = True) -> list[Finding]:
+    """All findings, in handoff order. For each handoff with a parent, the findings
+    inside its sending agent come first (that happened first), then its wire findings.
+    `agents=False` checks only the wire, as orthix 0.1 did."""
     _check_threshold(threshold)  # even with no handoffs, so a bad value never passes silently
-    return [f for h in trace.handoffs for f in check_handoff(h, threshold=threshold)]
+    by_id = {h.id: h for h in trace.handoffs}
+    carried = _Carried(tuple(skeleton(c) for c in trace.carry.instructions),
+                       frozenset(trace.carry.values))
+    findings: list[Finding] = []
+    for h in trace.handoffs:
+        if agents and h.parent is not None:
+            findings += _compare(h, by_id[h.parent].received, h.sent, threshold,
+                                 agent=h.from_agent, parent_id=h.parent, carried=carried)
+        findings += _compare(h, h.sent, h.received, threshold)
+    return findings
 
 
 def check_handoff(handoff: Handoff, *, threshold: float = 0.8) -> list[Finding]:
-    """All findings for one handoff, in rule-catalog order, then item order."""
+    """All wire findings for one handoff, in rule-catalog order, then item order."""
     _check_threshold(threshold)
+    return _compare(handoff, handoff.sent, handoff.received, threshold)
 
+
+class _Carried:
+    """The trace's carry list, ready to look up: instruction skeletons and value keys."""
+
+    def __init__(self, skeletons: tuple[str, ...] = (), values: frozenset[str] = frozenset()):
+        self.skeletons, self.values = skeletons, values
+
+    def instruction(self, skel: str, threshold: float) -> bool:
+        return any(c == skel or _score(c, skel) >= threshold for c in self.skeletons)
+
+
+def _compare(handoff: Handoff, sent: Payload, recv: Payload, threshold: float, *,
+             agent: str | None = None, parent_id: str | None = None,
+             carried: _Carried = _Carried()) -> list[Finding]:
+    """The rules for one comparison: the wire (`agent` is None), or inside `agent`, where
+    `sent` is what it received at `parent_id` and `recv` is what it passed on.
+
+    Inside an agent, drops are warnings unless the fact is carried, since an agent may
+    have used an instruction up; additions, status changes and evidence are not checked,
+    since writing instructions and doing tasks is the agent's job, and the wire check
+    already covers what it claims.
+    """
     hid = handoff.id
-    sent, recv = handoff.sent, handoff.received
+    inside = agent is not None
+    where = "agent" if inside else "wire"
     findings: list[Finding] = []
 
     def add(kind: str, severity: str, message: str, **detail) -> None:
-        findings.append(Finding(hid, kind, severity, message, detail))
+        if inside:
+            detail["parent_id"] = parent_id
+        findings.append(Finding(hid, kind, severity, message, detail, where))
+
+    def drop(what: str, is_carried: bool, gone: str = "missing in") -> tuple[str, str]:
+        """Severity and message for something present before and gone after."""
+        if not inside:
+            return ERROR, f"{what} {gone} received"
+        if is_carried:
+            return ERROR, f"carried: {what} not passed on"
+        return WARNING, f"{what} not passed on"
 
     # --- Instruction rules -------------------------------------------------
     sent_skel = [skeleton(s) for s in sent.instructions]
@@ -124,17 +170,19 @@ def check_handoff(handoff: Handoff, *, threshold: float = 0.8) -> list[Finding]:
 
     for i in lost:
         text = sent.instructions[i]
+        is_carried = inside and carried.instruction(sent_skel[i], threshold)
+        severity, message = drop(f'"{text}"', is_carried, "not found in")
+        extra = {"carried": is_carried} if inside else {}
         if recv.instructions:
             # Closest over every received instruction, so a miss is easy to diagnose.
             known = {j: s for (si, j), s in scores.items() if si == i}
             j, score = _closest(sent_skel[i], recv_skel, known)
             best = recv.instructions[j]
-            add("lost_instruction", ERROR,
-                f'"{text}" not found in received (closest: "{best}" at {score:.2f})',
-                sent=text, best_candidate=best, best_score=round(score, 2))
+            add("lost_instruction", severity, f'{message} (closest: "{best}" at {score:.2f})',
+                sent=text, best_candidate=best, best_score=round(score, 2), **extra)
         else:
-            add("lost_instruction", ERROR, f'"{text}" not found in received',
-                sent=text, best_candidate=None, best_score=None)
+            add("lost_instruction", severity, message,
+                sent=text, best_candidate=None, best_score=None, **extra)
 
     for i, j in pairs:
         a, b = sent.instructions[i], recv.instructions[j]
@@ -148,15 +196,18 @@ def check_handoff(handoff: Handoff, *, threshold: float = 0.8) -> list[Finding]:
             add("number_changed", ERROR, f'"{a}" -> "{b}"',
                 sent=a, received=b, sent_numbers=na, received_numbers=nb)
 
-    for j in added:
-        text = recv.instructions[j]
-        add("added_instruction", WARNING, f'"{text}" was not in sent', received=text)
+    if not inside:
+        for j in added:
+            text = recv.instructions[j]
+            add("added_instruction", WARNING, f'"{text}" was not in sent', received=text)
 
     # --- Value rules -------------------------------------------------------
     for key, value in sent.values.items():
         if key not in recv.values:
-            add("missing_value", ERROR, f"{key}: {_show(value)} missing in received",
-                key=key, sent=value)
+            is_carried = inside and key in carried.values
+            severity, message = drop(f"{key}: {_show(value)}", is_carried)
+            extra = {"carried": is_carried} if inside else {}
+            add("missing_value", severity, message, key=key, sent=value, **extra)
 
     for key, value in sent.values.items():
         if key in recv.values and not _same(value, recv.values[key]):
@@ -166,7 +217,8 @@ def check_handoff(handoff: Handoff, *, threshold: float = 0.8) -> list[Finding]:
 
     for key, value in recv.values.items():
         if key not in sent.values:
-            add("added_value", INFO, f"{key}: {_show(value)} was not in sent",
+            side = "received" if inside else "sent"
+            add("added_value", INFO, f"{key}: {_show(value)} was not in {side}",
                 key=key, received=value)
 
     # --- Task rules --------------------------------------------------------
@@ -174,8 +226,11 @@ def check_handoff(handoff: Handoff, *, threshold: float = 0.8) -> list[Finding]:
 
     for task in sent.tasks:
         if task.id not in recv_tasks:
-            add("missing_task", ERROR, f'task {task.id} "{task.title}" missing in received',
-                task_id=task.id, title=task.title)
+            severity, message = drop(f'task {task.id} "{task.title}"', False)
+            add("missing_task", severity, message, task_id=task.id, title=task.title)
+
+    if inside:
+        return findings
 
     for task in sent.tasks:
         other = recv_tasks.get(task.id)

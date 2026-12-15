@@ -125,7 +125,7 @@ class JsonReportTest(CliTestCase):
         self.assertEqual(report["summary"], {"handoffs": 1, "findings": 4,
                                              "error": 3, "warning": 1, "info": 0})
         self.assertEqual(report["findings"][0], {
-            "handoff_id": "h1", "from": "planner", "to": "researcher",
+            "handoff_id": "h1", "from": "planner", "to": "researcher", "where": "wire",
             "kind": "polarity_flip", "severity": "error",
             "message": '"Do not email the customer" -> "Email the customer"',
             "detail": {"sent": "Do not email the customer", "received": "Email the customer"},
@@ -256,10 +256,29 @@ class GoldenTest(unittest.TestCase):
 
     def test_example_covers_every_kind_and_a_clean_handoff(self):
         trace = load_trace(EXAMPLE_TRACE)
-        findings = check_trace(trace)
-        self.assertEqual(sorted(f.kind for f in findings), sorted(KINDS))
+        wire = [f for f in check_trace(trace) if f.where == "wire"]
+        self.assertEqual(sorted(f.kind for f in wire), sorted(KINDS))
         self.assertIn("h4", {h.id for h in trace.handoffs})
-        self.assertNotIn("h4", {f.handoff_id for f in findings})
+        self.assertNotIn("h4", {f.handoff_id for f in wire})
+
+    def test_example_shows_each_agent_side_case_once(self):
+        agent = [(f.handoff_id, f.kind, f.severity, f.detail.get("carried"))
+                 for f in check_trace(load_trace(EXAMPLE_TRACE)) if f.where == "agent"]
+        self.assertEqual(agent, [
+            ("h2", "lost_instruction", "error", True),     # researcher drops a carried rule
+            ("h3", "lost_instruction", "warning", False),  # writer drops an ordinary one
+            ("h3", "number_changed", "error", None),       # writer rewrites 800 as 1500
+            ("h4", "changed_value", "error", None),        # reviewer turns 50 back into 500
+            ("h4", "added_value", "info", None),           # reviewer adds approved
+        ])
+
+    def test_wire_only_reports_exactly_the_wire_findings(self):
+        code, out, _ = run(EXAMPLE_TRACE, "--wire-only", "--json")
+        wire = [f.to_dict() for f in check_trace(load_trace(EXAMPLE_TRACE)) if f.where == "wire"]
+        got = json.loads(out)["findings"]
+        for entry in got:
+            del entry["from"], entry["to"]
+        self.assertEqual((code, got), (1, wire))
 
 
 class EncodingTest(CliTestCase):

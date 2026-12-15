@@ -38,7 +38,8 @@ def main(argv: list[str] | None = None) -> int:
     fail_rank = _RANK[args.fail_on]
     failed = False
     for n, trace in enumerate(traces):
-        findings = [f for f in check_trace(trace, threshold=args.threshold)
+        findings = [f for f in check_trace(trace, threshold=args.threshold,
+                                           agents=not args.wire_only)
                     if f.kind not in ignored]
         failed |= any(_RANK[f.severity] >= fail_rank for f in findings)
         if args.json:
@@ -66,6 +67,9 @@ def _parser() -> argparse.ArgumentParser:
                         help="lowest severity that makes the exit code 1 (default: error)")
     parser.add_argument("--threshold", type=float, default=0.8, metavar="FLOAT",
                         help="instruction match similarity in (0, 1] (default: 0.8)")
+    parser.add_argument("--wire-only", action="store_true",
+                        help="check only sent vs received in each handoff, not what each "
+                             "agent passed on (orthix 0.1 behavior)")
     parser.add_argument("--ignore", action="append", default=[], choices=KINDS, metavar="KIND",
                         help="drop findings of this kind; repeatable. Kinds: " + ", ".join(KINDS))
     return parser
@@ -95,7 +99,11 @@ def _plural(n: int, word: str) -> str:
 
 
 def render_text(trace: Trace, findings: list[Finding]) -> str:
-    """The human report from API_DESIGN section 2. Clean handoffs are left out."""
+    """The human report from API_DESIGN section 2. Clean handoffs are left out.
+
+    Each handoff gets up to two blocks: inside its sending agent ("h1 => h2  inside b"),
+    then the wire ("h2  b -> c").
+    """
     head = f"orthix: run {trace.run_id} | {_plural(len(trace.handoffs), 'handoff')} | "
     if not findings:
         return head + "no findings"
@@ -106,12 +114,17 @@ def render_text(trace: Trace, findings: list[Finding]) -> str:
     sev_width = max(len(s) for s in SEVERITIES)
     kind_width = max(len(f.kind) for f in findings)
     for handoff in trace.handoffs:
-        mine = [f for f in findings if f.handoff_id == handoff.id]
-        if not mine:
-            continue
-        lines += ["", f"{handoff.id}  {handoff.from_agent} -> {handoff.to_agent}"]
-        lines += [f"  {f.severity:<{sev_width}}  {f.kind:<{kind_width}}  {f.message}"
-                  for f in mine]
+        blocks = (
+            ("agent", f"{handoff.parent} => {handoff.id}  inside {handoff.from_agent}"),
+            ("wire", f"{handoff.id}  {handoff.from_agent} -> {handoff.to_agent}"),
+        )
+        for where, header in blocks:
+            mine = [f for f in findings if f.handoff_id == handoff.id and f.where == where]
+            if not mine:
+                continue
+            lines += ["", header]
+            lines += [f"  {f.severity:<{sev_width}}  {f.kind:<{kind_width}}  {f.message}"
+                      for f in mine]
     return "\n".join(lines)
 
 

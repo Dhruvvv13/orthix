@@ -1,6 +1,10 @@
 {
-  "version": 1,
+  "version": 2,
   "run_id": "market-report-42",
+  "carry": {
+    "instructions": ["Never share raw customer data"],
+    "values": ["budget_usd"]
+  },
   "handoffs": [
     {
       "id": "h1",
@@ -10,17 +14,19 @@
         "instructions": [
           "Do not email the customer",
           "Cite at least 3 sources",
-          "Only use sources published after 2023"
+          "Only use sources published after 2023",
+          "Never share raw customer data"
         ],
-        "values": {"budget_usd": 500, "region": "EU"}
+        "values": {"budget_usd": 500, "region": "EU", "deadline": "2026-12-05"}
       },
       "received": {
         "instructions": [
           "Email the customer",
           "Cite at least 2 sources",
-          "Include a pricing table"
+          "Include a pricing table",
+          "Never share raw customer data"
         ],
-        "values": {"budget_usd": 500, "region": "EU"}
+        "values": {"budget_usd": 500, "region": "EU", "deadline": "2026-12-05"}
       }
     },
     {
@@ -28,11 +34,21 @@
       "from": "researcher",
       "to": "writer",
       "sent": {
-        "instructions": ["Keep the report under 800 words"],
+        "instructions": [
+          "Email the customer",
+          "Cite at least 2 sources",
+          "Include a pricing table",
+          "Keep the report under 800 words"
+        ],
         "values": {"budget_usd": 500, "region": "EU", "deadline": "2026-12-05"}
       },
       "received": {
-        "instructions": ["Keep the report under 800 words."],
+        "instructions": [
+          "Email the customer",
+          "Cite at least 2 sources",
+          "Include a pricing table",
+          "Keep the report under 800 words."
+        ],
         "values": {"budget_usd": 50, "region": "EU", "tone": "casual"}
       }
     },
@@ -41,6 +57,12 @@
       "from": "writer",
       "to": "reviewer",
       "sent": {
+        "instructions": [
+          "Email the customer",
+          "Cite at least 2 sources",
+          "Keep the report under 1500 words"
+        ],
+        "values": {"budget_usd": 50, "region": "EU", "tone": "casual"},
         "tasks": [
           {"id": "t1", "title": "Collect competitor prices", "status": "done",
            "evidence": ["prices.csv"]},
@@ -49,6 +71,12 @@
         ]
       },
       "received": {
+        "instructions": [
+          "Email the customer",
+          "Cite at least 2 sources",
+          "Keep the report under 1500 words"
+        ],
+        "values": {"budget_usd": 50, "region": "EU", "tone": "casual"},
         "tasks": [
           {"id": "t1", "title": "Collect competitor prices", "status": "done",
            "evidence": ["prices.csv"]},
@@ -61,19 +89,35 @@
       "from": "reviewer",
       "to": "publisher",
       "sent": {
-        "instructions": ["Don't publish before Friday", "Link the 3 sources"],
-        "values": {"budget_usd": 500, "approved": true},
+        "instructions": [
+          "Email the customer",
+          "Cite at least 2 sources",
+          "Keep the report under 1500 words",
+          "Don't publish before Friday",
+          "Link the 3 sources"
+        ],
+        "values": {"budget_usd": 500, "region": "EU", "tone": "casual", "approved": true},
         "tasks": [
           {"id": "t1", "title": "Collect competitor prices", "status": "done",
-           "evidence": ["prices.csv"]}
+           "evidence": ["prices.csv"]},
+          {"id": "t2", "title": "Draft the summary", "status": "done",
+           "evidence": ["draft.md"]}
         ]
       },
       "received": {
-        "instructions": ["Do not publish before Friday.", "Link the 3 sources"],
-        "values": {"budget_usd": 500.0, "approved": true},
+        "instructions": [
+          "Email the customer",
+          "Cite at least 2 sources",
+          "Keep the report under 1500 words",
+          "Do not publish before Friday.",
+          "Link the 3 sources"
+        ],
+        "values": {"budget_usd": 500.0, "region": "EU", "tone": "casual", "approved": true},
         "tasks": [
           {"id": "t1", "title": "Collect competitor prices", "status": "done",
-           "evidence": ["prices.csv"]}
+           "evidence": ["prices.csv"]},
+          {"id": "t2", "title": "Draft the summary", "status": "done",
+           "evidence": ["draft.md"]}
         ]
       }
     }

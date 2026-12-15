@@ -47,10 +47,18 @@ class Handoff:
 
 
 @dataclass(frozen=True)
+class Carry:
+    """Facts that must survive every agent in the run (trace version 2)."""
+    instructions: tuple[str, ...] = ()
+    values: tuple[str, ...] = ()  # value keys
+
+
+@dataclass(frozen=True)
 class Trace:
     version: int
     run_id: str
     handoffs: tuple[Handoff, ...] = ()
+    carry: Carry = field(default_factory=Carry)
 
 
 @dataclass(frozen=True)
@@ -60,11 +68,15 @@ class Finding:
     severity: str  # ERROR | WARNING | INFO
     message: str
     detail: dict[str, Any] = field(default_factory=dict)
+    # "wire": sent vs received in this handoff. "agent": what the sender received at
+    # this handoff's parent vs what it sent here (detail["parent_id"] names the parent).
+    where: str = "wire"
 
     def to_dict(self) -> dict[str, Any]:
         """The report entry, minus "from"/"to", which the CLI adds from the handoff."""
         return {
             "handoff_id": self.handoff_id,
+            "where": self.where,
             "kind": self.kind,
             "severity": self.severity,
             "message": self.message,
@@ -74,7 +86,7 @@ class Finding:
 
 # --- Parsing and validation (DATABASE_SCHEMA section 1) ---------------------
 
-TRACE_VERSIONS = (1, 2)  # 2 adds the optional handoff field "parent"
+TRACE_VERSIONS = (1, 2)  # 2 adds the optional fields "parent" (handoff) and "carry" (trace)
 STATUSES = ("pending", "in_progress", "done", "failed")
 
 
@@ -198,7 +210,10 @@ def _trace(obj: Any, default_run_id: str) -> Trace:
     if version not in TRACE_VERSIONS:
         raise TraceError(f"unsupported version {version} "
                          f"(this orthix reads versions 1 and 2)", "version")
-    _fields(obj, "", ("version", "run_id", "handoffs"), ("version", "handoffs"))
+    if version == 1 and "carry" in obj:
+        raise TraceError('requires "version": 2', "carry")
+    top = ("version", "run_id", "handoffs") + (("carry",) if version >= 2 else ())
+    _fields(obj, "", top, ("version", "handoffs"))
 
     run_id = (_string(obj["run_id"], "run_id", nonempty=False)
               if "run_id" in obj else default_run_id)
@@ -213,7 +228,13 @@ def _trace(obj: Any, default_run_id: str) -> Trace:
             raise TraceError(f"duplicate id {json.dumps(handoff.id)}", f"{path}.id")
         seen[handoff.id] = handoff
         parsed.append(handoff)
-    return Trace(version, run_id, tuple(parsed))
+    carry = _carry(obj["carry"]) if "carry" in obj else Carry()
+    return Trace(version, run_id, tuple(parsed), carry)
+
+
+def _carry(obj: Any) -> Carry:
+    _fields(obj, "carry", ("instructions", "values"), ())
+    return Carry(_strings(obj, "instructions", "carry"), _strings(obj, "values", "carry"))
 
 
 _HANDOFF_FIELDS = ("id", "from", "to", "sent", "received")

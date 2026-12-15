@@ -1,7 +1,9 @@
 import random
 import unittest
 
-from orthix import ERROR, INFO, WARNING, Finding, Handoff, Payload, Task, check_handoff
+from orthix import (
+    ERROR, INFO, WARNING, Carry, Finding, Handoff, Payload, Task, Trace, check_handoff, check_trace,
+)
 from orthix.check import _closest, _score
 from orthix.extract import skeleton
 
@@ -34,6 +36,7 @@ class LostInstructionTest(unittest.TestCase):
         self.assertEqual(f.severity, ERROR)
         self.assertEqual(f.detail["best_candidate"], "Book a flight")
         self.assertLess(f.detail["best_score"], 0.8)
+        self.assertEqual(set(f.detail), {"sent", "best_candidate", "best_score"})
         self.assertRegex(f.message, r'^"Cite at least 3 sources" not found in received '
                                     r'\(closest: "Book a flight" at 0\.\d\d\)$')
 
@@ -284,10 +287,122 @@ class ContractTest(unittest.TestCase):
     def test_to_dict(self):
         [f] = values({"region": "EU"}, {"region": "US"})
         self.assertEqual(f.to_dict(), {
-            "handoff_id": "h1", "kind": "changed_value", "severity": "error",
+            "handoff_id": "h1", "where": "wire", "kind": "changed_value", "severity": "error",
             "message": 'region: "EU" -> "US"',
             "detail": {"key": "region", "sent": "EU", "received": "US"},
         })
+
+
+
+def chain(received: Payload, passed_on: Payload, carry: Carry = Carry(), **kw) -> list[Finding]:
+    """Agent findings only: b received `received` at h1, then sent `passed_on` at h2.
+    Both wires are faithful, so every finding is from inside b."""
+    trace = Trace(2, "t", (Handoff("h1", "a", "b", received, received),
+                           Handoff("h2", "b", "c", passed_on, passed_on, parent="h1")), carry)
+    found = check_trace(trace, **kw)
+    assert all(f.where == "agent" and f.handoff_id == "h2" for f in found), found
+    return found
+
+
+class AgentTest(unittest.TestCase):
+    """Inside an agent: what it received at the parent vs what it passed on."""
+
+    def test_pass_through_agent_is_clean(self):
+        p = Payload(("Do not email", "Cite 3 sources"), {"budget": 500},
+                    (Task("t1", "done", "x", ("a.csv",)),))
+        self.assertEqual(chain(p, p), [])
+
+    def test_dropped_instruction_is_a_warning(self):
+        [f] = chain(Payload(("Cite 3 sources", "Be brief")), Payload(("Be brief",)))
+        self.assertEqual((f.kind, f.severity, f.where), ("lost_instruction", WARNING, "agent"))
+        self.assertEqual(f.detail["parent_id"], "h1")
+        self.assertIs(f.detail["carried"], False)
+        self.assertRegex(f.message, r'^"Cite 3 sources" not passed on \(closest: "Be brief" at')
+
+    def test_dropped_carried_instruction_is_an_error(self):
+        # Carried by skeleton, so a different number or negation still counts as carried.
+        [f] = chain(Payload(("Never share raw data",)), Payload(),
+                    Carry(instructions=("never share raw data.",)))
+        self.assertEqual((f.kind, f.severity), ("lost_instruction", ERROR))
+        self.assertIs(f.detail["carried"], True)
+        self.assertEqual(f.message, 'carried: "Never share raw data" not passed on')
+
+    def test_carry_matches_a_rewording_and_includes_the_boundary(self):
+        said, carried = "Never share the raw customer data", "Never share raw customer data"
+        score = _score(skeleton(said), skeleton(carried))
+        self.assertTrue(0.8 <= score < 1)
+        for threshold in (0.8, score):  # >=, not >
+            with self.subTest(threshold=threshold):
+                [f] = chain(Payload((said,)), Payload(), Carry(instructions=(carried,)),
+                            threshold=threshold)
+                self.assertEqual(f.severity, ERROR)
+
+    def test_carry_uses_the_threshold(self):
+        found = chain(Payload(("Never share raw customer data",)), Payload(),
+                      Carry(instructions=("Never share customer data",)), threshold=1.0)
+        self.assertEqual(found[0].severity, WARNING)
+
+    def test_flip_and_number_change_inside_agent_are_errors(self):
+        found = chain(Payload(("Do not email", "Keep under 800 words")),
+                      Payload(("Email", "Keep under 1500 words")))
+        self.assertEqual([(f.kind, f.severity) for f in found],
+                         [("polarity_flip", ERROR), ("number_changed", ERROR)])
+
+    def test_added_instruction_is_the_agents_job(self):
+        self.assertEqual(chain(Payload(), Payload(("Write in French",))), [])
+
+    def test_values(self):
+        found = chain(Payload(values={"budget": 500, "region": "EU", "tone": "dry"}),
+                      Payload(values={"budget": 50, "approved": True}),
+                      Carry(values=("region",)))
+        self.assertEqual([(f.kind, f.severity, f.message) for f in found], [
+            ("missing_value", ERROR, 'carried: region: "EU" not passed on'),
+            ("missing_value", WARNING, 'tone: "dry" not passed on'),
+            ("changed_value", ERROR, "budget: 500 -> 50"),
+            ("added_value", INFO, "approved: true was not in received"),
+        ])
+
+    def test_tasks(self):
+        # Status changes and evidence are the agent's work; the wire check covers claims.
+        found = chain(Payload(tasks=(Task("t1", "pending", "x"), Task("t2", "pending", "y"))),
+                      Payload(tasks=(Task("t1", "done", "x", ("a.csv",)),)))
+        self.assertEqual([(f.kind, f.severity, f.message) for f in found],
+                         [("missing_task", WARNING, 'task t2 "y" not passed on')])
+
+    def test_root_handoff_has_no_agent_findings(self):
+        h = Handoff("h1", "a", "b", Payload(("x",)), Payload(("x",)))
+        self.assertEqual(check_trace(Trace(1, "t", (h,))), [])
+
+    def test_order_agent_then_wire_per_handoff(self):
+        trace = Trace(1, "t", (
+            Handoff("h1", "a", "b", Payload(("p",)), Payload(("p", "q"))),
+            Handoff("h2", "b", "c", Payload(values={"v": 1}), Payload(), parent="h1"),
+        ))
+        self.assertEqual([(f.handoff_id, f.where, f.kind) for f in check_trace(trace)], [
+            ("h1", "wire", "added_instruction"),
+            ("h2", "agent", "lost_instruction"), ("h2", "agent", "lost_instruction"),
+            ("h2", "agent", "added_value"),
+            ("h2", "wire", "missing_value"),
+        ])
+
+    def test_agents_false_is_wire_only(self):
+        trace = Trace(1, "t", (
+            Handoff("h1", "a", "b", Payload(("p",)), Payload(("p",))),
+            Handoff("h2", "b", "c", Payload(), Payload(), parent="h1"),
+        ))
+        self.assertEqual(len(check_trace(trace)), 1)
+        self.assertEqual(check_trace(trace, agents=False), [])
+
+    def test_fan_out_compares_each_child_with_the_shared_parent(self):
+        brief = Payload(("Cite 3 sources", "Be brief"))
+        trace = Trace(2, "t", (
+            Handoff("h1", "user", "lead", brief, brief),
+            Handoff("h2", "lead", "s1", brief, brief, parent="h1"),
+            Handoff("h3", "lead", "s2", Payload(("Be brief",)), Payload(("Be brief",)),
+                    parent="h1"),
+        ))
+        self.assertEqual([(f.handoff_id, f.kind) for f in check_trace(trace)],
+                         [("h3", "lost_instruction")])
 
 
 if __name__ == "__main__":

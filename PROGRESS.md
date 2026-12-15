@@ -225,7 +225,7 @@ Plan: [ROADMAP_V2.md](ROADMAP_V2.md). Decisions D1 (`warning` by default, plus `
 | Phase | Status | Commit |
 | --- | --- | --- |
 | 1. Trace format v2 (`parent`) | Approved | `v2 phase 1` |
-| 2. Custody check inside the agent | | |
+| 2. Custody check inside the agent | Done | `v2 phase 2` |
 | 3. Lineage and `orthix blame` | | |
 | 4. Runtime guard | | |
 | 5. `Recorder` | | |
@@ -252,3 +252,24 @@ Plan: [ROADMAP_V2.md](ROADMAP_V2.md). Decisions D1 (`warning` by default, plus `
 - `carry` (D1) is left to Phase 2, where it is first used. Adding it now would be a schema field that nothing reads.
 - The README is unchanged on purpose: it describes 0.1.0, which is what `pip install orthix` gives. It gets updated in Phase 7 with the release.
 - The inferred parent is stored on `Handoff`, so later phases read a single field. Inference happens in `parse_trace`, so a `Trace` built in memory has the parents it was given.
+
+## v2 Phase 2: Checking inside the agent (2026-12-15)
+
+**Built**
+- `src/orthix/check.py`: `check_handoff`'s body became `_compare(handoff, before, after, ...)`, which runs on the wire or inside an agent. `check_trace` runs, for each handoff with a parent, `parent.received` vs `handoff.sent` (inside the sender), then the wire. The matcher and rules are shared, and only severities and the skipped rules differ (ARCHITECTURE §4.4). `check_trace(..., agents=False)` gives v0.1's findings.
+- `src/orthix/model.py`: `Carry` (version 2 trace field `carry`: instruction texts and value keys that must survive every agent), and `Finding.where` (`"wire"` or `"agent"`), which is also added to `to_dict()` and the JSON report.
+- `src/orthix/cli.py`: agent blocks in the text report (`h1 => h2  inside researcher`), and `--wire-only`.
+- `examples/trace.json` is now version 2 and tells a custody story, while keeping exactly one wire finding of each of the 10 kinds:
+  - the researcher drops a carried rule ("Never share raw customer data"): error;
+  - the writer drops an ordinary instruction (warning) and rewrites "under 800 words" as "under 1500 words" (error);
+  - the reviewer turns the budget of 50 back into 500 with no source (error) and adds `approved` (info).
+- Tests: `AgentTest` (13 tests), golden tests for the agent findings and for `--wire-only`, and 6 `carry` validation cases.
+
+**Verified**
+- `python -m unittest discover -s tests`: 122 tests OK.
+- `orthix examples/trace.json --wire-only` is identical to the v0.1 golden file, so v0.1 users can keep the old behavior.
+- **Mutation check:** 21 deliberate bugs in `check.py`, `model.py`, and `cli.py`. The first run caught 18. It missed exact-only carry matching, `>` instead of `>=` at the carry threshold, and `carried` leaking into wire details. Each got a targeted test, and the re-run caught 21 of 21. Phase 1's 13 mutants are still all caught.
+
+**Behavior change (0.x, listed for the changelog)**
+- By default, `orthix` now also reports findings inside agents, so a v0.1 trace can produce more findings and a different exit code. `--wire-only` restores the old output.
+- The JSON report entries gain `"where"`. That is additive, so the report `version` stays 1 (DATABASE_SCHEMA §3).

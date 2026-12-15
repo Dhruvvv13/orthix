@@ -97,6 +97,30 @@ flowchart LR
 
 If a pair has both a polarity flip and a number change, both findings are reported. Each finding carries `handoff_id`, so the report can group by handoff.
 
+### 4.4 Inside the agent (v0.2)
+
+v0.1 checks only the **wire**: `sent` vs `received` in one handoff. v0.2 also checks **inside the agent**: for a handoff with a parent (DATABASE_SCHEMA §1.1), what its sender received at the parent vs what it sent here. The research in ROADMAP_V2 §1 found that agents dropping context when they re-delegate is the most common failure, and v0.1 couldn't see it.
+
+The same matcher and rules run. Only severities change, and some rules are skipped, because an agent is *supposed* to do work between receiving and sending:
+
+| Kind | Wire | Inside an agent | Why |
+| --- | --- | --- | --- |
+| `lost_instruction` | error | warning, or **error** if carried | An agent may use an instruction up. A carried one must survive. |
+| `polarity_flip`, `number_changed` | error | error | Passing on a constraint changed is never the agent's job. |
+| `added_instruction` | warning | not checked | Writing instructions for the next agent is the agent's job. |
+| `missing_value` | error | warning, or **error** if carried | As for instructions. |
+| `changed_value` | error | error | |
+| `added_value` | info | info | Shows where a value entered (for example a made-up number). |
+| `missing_task` | error | warning | |
+| `status_changed`, `unsupported_done` | warning, error | not checked | Doing tasks is the agent's job; what it claims is checked on the wire. |
+
+- **Carried** facts are listed once per trace in `carry` (DATABASE_SCHEMA §1.2). An instruction counts as carried if its skeleton matches a carried one at or above `threshold`, so rewording doesn't escape it.
+- Agent findings have `where: "agent"` and `detail.parent_id`. In their detail, `sent` means "what the agent received at the parent" and `received` means "what it passed on", so each kind keeps one set of detail keys.
+- A fact lost on the wire is reported once, where it was lost. The agent that never received it isn't blamed again.
+- **Order:** for each handoff, its agent findings (they happened first), then its wire findings.
+- `check_trace(trace, agents=False)` and `orthix --wire-only` give exactly v0.1's findings, for traces whose `sent` records only what changed.
+- ponytail: one parent per handoff. A lead agent that merges two subagents' results is compared with only one of them, and facts from the other show as `added_value` info. Add multiple parents if real fan-in traces need it.
+
 **Finding order:** by handoff order in the trace, then by rule order in the table above, then by item index. The same input always gives byte-identical output, which the golden test relies on.
 
 ## 5. Backend, frontend, database, APIs, AI/ML

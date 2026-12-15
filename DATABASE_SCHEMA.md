@@ -4,7 +4,7 @@ v1 has **no database**. A trace file is the input record and the report is the o
 
 ## 1. Trace format (input), versions 1 and 2
 
-Version 2 is version 1 plus one optional handoff field, `parent` (§1.1). Every version 1 trace is still valid.
+Version 2 is version 1 plus two optional fields: `parent` on a handoff (§1.1) and `carry` on the trace (§1.2). Every version 1 trace is still valid.
 
 ### Example
 
@@ -41,6 +41,7 @@ Version 2 is version 1 plus one optional handoff field, `parent` (§1.1). Every 
 | `version` | integer | yes | `1` or `2` |
 | `run_id` | string | no | Free text. Defaults to the file stem (`trace` for `trace.json`), or `stdin`. |
 | `handoffs` | array of Handoff | yes | Can be empty. |
+| `carry` | object | no, version 2 only | Facts that must survive every agent. See §1.2. |
 
 **Handoff**
 
@@ -99,14 +100,23 @@ A trace is a set of chains. Each handoff's sender acted on what some earlier han
 | Unknown, later, or own id | `handoffs[0].parent: no earlier handoff has id "hx"` |
 | Wrong agent | `handoffs[1].parent: "h1" was received by "researcher", but this handoff is from "writer"` |
 
+### 1.2 `carry` (version 2)
+
+```json
+"carry": {"instructions": ["Never share raw customer data"], "values": ["budget_usd"]}
+```
+
+Both lists are optional, and their items are non-empty strings. Dropping a carried fact inside an agent is an `error` instead of a `warning` (ARCHITECTURE §4.4). Instructions are matched by skeleton at `threshold`, values by key.
+
 ### In-memory model (`model.py`)
 
 ```
-Trace(version: int, run_id: str, handoffs: tuple[Handoff, ...])
+Trace(version: int, run_id: str, handoffs: tuple[Handoff, ...], carry: Carry)
+Carry(instructions: tuple[str, ...], values: tuple[str, ...])
 Handoff(id: str, from_agent: str, to_agent: str, sent: Payload, received: Payload, parent: str | None)
 Payload(instructions: tuple[str, ...], values: dict[str, int | float | str | bool], tasks: tuple[Task, ...])
 Task(id: str, title: str, status: str, evidence: tuple[str, ...])
-Finding(handoff_id: str, kind: str, severity: str, message: str, detail: dict)
+Finding(handoff_id: str, kind: str, severity: str, message: str, detail: dict, where: str)  # where: "wire" | "agent"
 ```
 
 All are frozen dataclasses. `from` is a Python keyword, so the fields are named `from_agent` and `to_agent` in code and mapped back to `from` and `to` in JSON.
@@ -134,6 +144,7 @@ erDiagram
       "handoff_id": "h1",
       "from": "planner",
       "to": "researcher",
+      "where": "wire",
       "kind": "polarity_flip",
       "severity": "error",
       "message": "\"Do not email the customer\" -> \"Email the customer\"",
