@@ -230,7 +230,7 @@ Plan: [ROADMAP_V2.md](ROADMAP_V2.md). Decisions D1 (`warning` by default, plus `
 | 4. Runtime guard | Done | `v2 phase 4` |
 | 5. `Recorder` | Done | `v2 phase 5` |
 | 6. orthix-bench | Done | `v2 phase 6` |
-| 7. Docs and release 0.2.0 | Done (PyPI upload not done yet) | `v2 phase 7` |
+| 7. Docs and release 0.2.0 | Released | `v2 phase 7`, tag `v0.2.0` |
 
 ## v2 Phase 1: Trace format v2 (2026-12-15)
 
@@ -364,3 +364,9 @@ Plan: [ROADMAP_V2.md](ROADMAP_V2.md). Decisions D1 (`warning` by default, plus `
 
 **Not done (needs your go-ahead)**
 - Uploading 0.2.0 to PyPI, and tagging `v0.2.0` with a GitHub release. Until then, `pip install orthix` gives 0.1.0, while the README on GitHub describes 0.2.0.
+
+## Released: v0.2.0 (2026-12-15)
+
+- On PyPI: https://pypi.org/project/orthix/0.2.0/ (wheel and sdist, rebuilt from commit `bd1a6b4` and uploaded with `twine`). Before the upload, the archives were checked: they hold only the package, the tests, the license, and the README, and they contain no email address.
+- Tagged `v0.2.0`, with a GitHub release carrying both files: https://github.com/Dhruvvv13/orthix/releases/tag/v0.2.0
+- Checked after upload: `pip install orthix==0.2.0` from PyPI in a fresh venv gives `orthix 0.2.0` from that venv's `site-packages`, and the README check against that install matched 9 of 9.
