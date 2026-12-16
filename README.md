@@ -4,7 +4,7 @@ Find where a multi-agent run lost or changed an instruction, and which agent did
 
 When one AI agent hands work to another, things go missing on the way. "Do not email the customer" becomes "Email the customer", a budget of 500 becomes 50, a rule the planner set never reaches the writer, or a task is marked done with nothing to show for it. Every agent looks fine on its own, so nobody notices, and when the final answer is wrong, nobody can say which step broke it.
 
-Research on multi-agent failures points the same way. Most failures come from coordination between agents rather than from any single model ([MAST, NeurIPS 2025](https://arxiv.org/abs/2503.13657)). Agents drop context when they re-delegate ([Anthropic](https://www.anthropic.com/engineering/multi-agent-research-system), [Cognition](https://cognition.ai/blog/dont-build-multi-agents)). Checking every handoff stops errors from snowballing ([2026](https://arxiv.org/abs/2608.14588)). And finding the step that caused a failure is hard: the best method in [Who&When (ICML 2025)](https://arxiv.org/abs/2505.00212) found it 8.77% of the time. [ROADMAP_V2.md](https://github.com/Dhruvvv13/orthix/blob/main/ROADMAP_V2.md) maps each of these findings to what orthix does about it.
+Research on multi-agent failures points the same way. Most failures come from coordination between agents rather than from any single model ([MAST, NeurIPS 2025](https://arxiv.org/abs/2503.13657)). Agents drop context when they re-delegate ([Anthropic](https://www.anthropic.com/engineering/multi-agent-research-system), [Cognition](https://cognition.ai/blog/dont-build-multi-agents)). Checking every handoff stops errors from snowballing ([2026](https://arxiv.org/abs/2608.14588)). And finding the step that caused a failure is hard: the best method in [Who&When (ICML 2025)](https://arxiv.org/abs/2505.00212) found it 8.77% of the time.
 
 orthix reads a recorded trace of the handoffs and checks two things:
 - **on the wire:** did the next agent receive what was sent?
@@ -347,13 +347,11 @@ orthix compares text; it does not understand it. Known gaps, measured in [BENCHM
 | File | What it covers |
 | --- | --- |
 | [PROJECT_GUIDE.md](https://github.com/Dhruvvv13/orthix/blob/main/PROJECT_GUIDE.md) | The whole project explained: how it works, why each decision was made, and how it was tested. |
-| [ROADMAP_V2.md](https://github.com/Dhruvvv13/orthix/blob/main/ROADMAP_V2.md) | The research behind v0.2 and its phases. |
 | [BENCHMARK.md](https://github.com/Dhruvvv13/orthix/blob/main/BENCHMARK.md) | Measured accuracy, and every case orthix gets wrong. |
 | [ARCHITECTURE.md](https://github.com/Dhruvvv13/orthix/blob/main/ARCHITECTURE.md) | Modules, data flow, the matching algorithm, the checks inside agents, and lineage. |
 | [API_DESIGN.md](https://github.com/Dhruvvv13/orthix/blob/main/API_DESIGN.md) | The Python API, CLI, report formats, and finding messages. |
 | [DATABASE_SCHEMA.md](https://github.com/Dhruvvv13/orthix/blob/main/DATABASE_SCHEMA.md) | The trace and report formats and their validation rules. |
 | [CHANGELOG.md](https://github.com/Dhruvvv13/orthix/blob/main/CHANGELOG.md) | What changed in each release. |
-| [PROGRESS.md](https://github.com/Dhruvvv13/orthix/blob/main/PROGRESS.md) | What was built and verified in each phase. |
 
 ## Running the tests
 

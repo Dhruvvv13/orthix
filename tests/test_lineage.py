@@ -56,7 +56,7 @@ class ExampleTest(unittest.TestCase):
 
 
 class PlantedCorruptionTest(unittest.TestCase):
-    """The ROADMAP_V2 Phase 3 "done when": one corruption planted at a known step of a
+    """The v2 phase 3 "done when": one corruption planted at a known step of a
     random chain (2 to 8 agents, fan-out included) is blamed on exactly that step."""
 
     CORRUPTIONS = ["flip", "renumber", "drop_instruction", "change_value", "drop_value"]

@@ -78,7 +78,7 @@ flowchart LR
 4. Greedy one-to-one assignment: take the highest-scoring pair, remove both, and repeat while the score is at least `threshold` (default `0.8`). Ties are broken by sent index, then received index, so output is deterministic.
 5. Matched pairs go to the rules below. Leftover sent instructions are lost. Leftover received instructions are added.
 
-**Cost:** one full `ratio()` takes 110 to 580 µs on an 80-character skeleton (measured in Phase 3 on Python 3.12, Windows 11; earlier estimate: 40 µs). Worst case per handoff is n·m ratios, so 20 × 20 unmatched instructions is about 45 to 230 ms, which misses the §7 target for 100 such handoffs (see PROGRESS, Phase 3). The `best_candidate` of each lost instruction reuses the matcher's scores and finds the rest by branch and bound on `quick_ratio()`, which returns the same answer as scoring every candidate. Marked `ponytail:` with an upgrade path (a token-index prefilter, or word-level matching).
+**Cost:** one full `ratio()` takes 110 to 580 µs on an 80-character skeleton (measured in Phase 3 on Python 3.12, Windows 11; earlier estimate: 40 µs). Worst case per handoff is n·m ratios, so 20 × 20 unmatched instructions is about 45 to 230 ms, which misses the §7 target for 100 such handoffs. The `best_candidate` of each lost instruction reuses the matcher's scores and finds the rest by branch and bound on `quick_ratio()`, which returns the same answer as scoring every candidate. Marked `ponytail:` with an upgrade path (a token-index prefilter, or word-level matching).
 
 ### 4.3 Rule catalog
 
@@ -99,7 +99,7 @@ If a pair has both a polarity flip and a number change, both findings are report
 
 ### 4.4 Inside the agent (v0.2)
 
-v0.1 checks only the **wire**: `sent` vs `received` in one handoff. v0.2 also checks **inside the agent**: for a handoff with a parent (DATABASE_SCHEMA §1.1), what its sender received at the parent vs what it sent here. The research in ROADMAP_V2 §1 found that agents dropping context when they re-delegate is the most common failure, and v0.1 couldn't see it.
+v0.1 checks only the **wire**: `sent` vs `received` in one handoff. v0.2 also checks **inside the agent**: for a handoff with a parent (DATABASE_SCHEMA §1.1), what its sender received at the parent vs what it sent here. Published research on multi-agent failures found that agents dropping context when they re-delegate is the most common failure, and v0.1 couldn't see it.
 
 The same matcher and rules run. Only severities change, and some rules are skipped, because an agent is *supposed* to do work between receiving and sending:
 
@@ -123,7 +123,7 @@ The same matcher and rules run. Only severities change, and some rules are skipp
 
 ### 4.5 Lineage and blame (v0.2)
 
-`lineage.py` follows each **fact** (an instruction or a value) through every chain: the root's `sent`, then each step: the wire of a handoff, inside the next agent, the next wire, and so on. A fact has an origin (`root`: sent by a chain's first agent; `wire` or `agent`: appeared later) and a list of events (`lost`, `flipped`, `renumbered`, `changed`). The **first event is the decisive one**: the answer to "which agent broke it, and when" for the failures orthix can see (ROADMAP_V2 §1, F4).
+`lineage.py` follows each **fact** (an instruction or a value) through every chain: the root's `sent`, then each step: the wire of a handoff, inside the next agent, the next wire, and so on. A fact has an origin (`root`: sent by a chain's first agent; `wire` or `agent`: appeared later) and a list of events (`lost`, `flipped`, `renumbered`, `changed`). The **first event is the decisive one**: the answer to "which agent broke it, and when" for the failures orthix can see.
 
 - Instructions keep their identity through the same `_match` the rules use. A flipped or renumbered instruction stays the same fact under its new text, and values keep it by key. Because the steps run the same matcher on the same inputs, every event is also a finding at the same place, and every fact that appears on a wire, or a value that appears inside an agent, is an `added_*` finding. A randomized test checks this agreement on 300 messy traces.
 - With fan-out, a fact is followed down every branch, so it can be intact in one branch and lost in another. Its events say which.
@@ -171,7 +171,7 @@ flowchart TB
 
 - **Determinism:** no randomness, no clock, no network. The same trace gives the same output.
 - **Security:** traces may hold sensitive data. orthix reads only the paths it's given, never writes files, never makes network calls, and never evaluates trace content. JSON is parsed with `json.loads` only.
-- **Performance:** target under 2 s for 100 handoffs with up to 20 instructions per side when the handoffs are mostly faithful (measured: about 0.1 s, because exact skeletons skip difflib). Adversarial traces, where 20 or more instructions per side match nothing yet look alike, can take about 10 s for 100 handoffs. That is accepted: such a trace is badly broken and its report is long anyway. The matcher is the only superlinear part. If real traces hit the slow case, the upgrade path is a token-index prefilter, then word-level matching tuned against the L4 golden set (see PROGRESS, Phase 3).
+- **Performance:** target under 2 s for 100 handoffs with up to 20 instructions per side when the handoffs are mostly faithful (measured: about 0.1 s, because exact skeletons skip difflib). Adversarial traces, where 20 or more instructions per side match nothing yet look alike, can take about 10 s for 100 handoffs. That is accepted: such a trace is badly broken and its report is long anyway. The matcher is the only superlinear part. If real traces hit the slow case, the upgrade path is a token-index prefilter, then word-level matching tuned against the L4 golden set.
 - **Errors:** user mistakes (bad path, bad JSON, invalid trace, bad flag) exit `2` with a one-line message and no traceback. Internal bugs keep their traceback.
 - **Portability:** output always uses `\n` internally; Python translates it to the platform's line ending when writing. Golden tests compare captured strings, not bytes on disk. Input is read as bytes and decoded as `utf-8-sig`, never in the platform's default encoding.
 - **Compatibility:** every trace and report has a `"version"` field. orthix reads trace versions `1` and `2` (version 2 adds `parent`) and refuses unknown versions with a clear message.

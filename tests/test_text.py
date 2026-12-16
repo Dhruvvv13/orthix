@@ -61,7 +61,7 @@ class ParseTextTest(unittest.TestCase):
 
 
 class ProseExampleTest(unittest.TestCase):
-    """ROADMAP_V3 Phase 1 "done when": the example written as prose gives the same
+    """The v3 phase 1 "done when": the example written as prose gives the same
     findings as the JSON version."""
 
     @staticmethod

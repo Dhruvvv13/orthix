@@ -72,7 +72,7 @@ Its exit code makes it usable as a test in CI (continuous integration): `0` mean
 | Zero runtime dependencies (Python standard library only) | A judge of truth. It checks that evidence is *present*, not that it is *correct* |
 | Usable from the command line, from CI, and from Python tests | A live guard that blocks agents while they run |
 
-These boundaries are deliberate. They come from the decisions in [PROJECT_ANALYSIS.md](PROJECT_ANALYSIS.md): structured JSON input, post-hoc checking, standard library only.
+These boundaries are deliberate. They come from the project's planning decisions: structured JSON input, post-hoc checking, standard library only.
 
 ---
 
@@ -304,7 +304,7 @@ Because of this, every rule is a **pure function**: data in, findings out, no fi
 
 The first version of orthix was a quick prototype: one flat package that pulled facts (amounts, dates, quantities) out of **free text** with regular expressions and compared them across steps. It worked on a hand-written example, but free-text extraction is guesswork: any wording the regexes didn't anticipate was silently missed.
 
-The project was then restarted from a written blueprint (`BLUEPRINT.md`, then the narrower `PROJECT_ANALYSIS.md`, `ARCHITECTURE.md`, `API_DESIGN.md`, `DATABASE_SCHEMA.md`, `TECH_STACK.md`, and `DEVELOPMENT_ROADMAP.md`). The key decision recorded in PROJECT_ANALYSIS: **traces are structured JSON** (instructions, values, and tasks as separate fields). Structure turns guessing into checking. The roadmap split v0.1.0 into seven phases, and **each phase stops for approval** before the next begins. Every phase is recorded in `PROGRESS.md`.
+The project was then restarted from a written blueprint, then narrower design documents (including `ARCHITECTURE.md`, `API_DESIGN.md`, and `DATABASE_SCHEMA.md`). The key decision: **traces are structured JSON** (instructions, values, and tasks as separate fields). Structure turns guessing into checking. The roadmap split v0.1.0 into seven phases, and **each phase stops for approval** before the next begins.
 
 ### Phase 1: Skeleton and packaging
 
@@ -344,7 +344,7 @@ The project was then restarted from a written blueprint (`BLUEPRINT.md`, then th
 2. Switch to word-level comparison: about 16× faster, but it changes every score and the meaning of the 0.8 threshold.
 3. Add a faster prefilter, which helps only some cases.
 
-**Option 1 was chosen.** Real handoffs are mostly faithful, and those take about 0.1 seconds. Changing the matcher would mean re-tuning the threshold by guesswork, before there's labeled data to tune it against. The decision and the numbers are recorded in ARCHITECTURE §7 and PROGRESS.
+**Option 1 was chosen.** Real handoffs are mostly faithful, and those take about 0.1 seconds. Changing the matcher would mean re-tuning the threshold by guesswork, before there's labeled data to tune it against. The decision and the numbers are recorded in ARCHITECTURE §7.
 
 ### Phase 4: Loading and validation (the trust boundary)
 
@@ -445,7 +445,7 @@ orthix is honest about what it can't do. Each limitation is documented, pinned b
 
 ## 13. What comes next
 
-v0.1's later-phase table (DEVELOPMENT_ROADMAP §3) was partly delivered in v0.2: L2 (the `Recorder`) and L8 (whole-chain checks) are done, and L4's labeled golden set now exists. Proposed for v0.3, each measured against [BENCHMARK.md](BENCHMARK.md) before it ships:
+v0.1's later-phase plan was partly delivered in v0.2: L2 (the `Recorder`) and L8 (whole-chain checks) are done, and L4's labeled golden set now exists. Proposed for v0.3, each measured against [BENCHMARK.md](BENCHMARK.md) before it ships:
 
 | Step | Why |
 | --- | --- |
@@ -486,7 +486,7 @@ Not always. An optimal assignment maximizes the total score. Greedy takes the be
 That path is designed in advance: SQLite history (L3), an HTTP service and dashboard (L5 to L6), all reusing the same `check_trace` and `Finding.to_dict()`. Each step is gated by a real need.
 
 **v0.1 checked each handoff. Why wasn't that enough?** (v0.2)
-The research behind v0.2 (ROADMAP_V2 §1) found that the most common failure is an agent dropping context when it writes the brief for the next agent: Anthropic's and Cognition's write-ups describe it, and MAST categorizes it. That happens *inside* an agent, between receiving and sending, and v0.1 never compared those two. On v0.1's own example trace, the researcher passed on none of its three instructions, and v0.1 reported nothing.
+The research behind v0.2 found that the most common failure is an agent dropping context when it writes the brief for the next agent: Anthropic's and Cognition's write-ups describe it, and MAST categorizes it. That happens *inside* an agent, between receiving and sending, and v0.1 never compared those two. On v0.1's own example trace, the researcher passed on none of its three instructions, and v0.1 reported nothing.
 
 **How do you avoid flagging every instruction an agent legitimately uses up?** (v0.2)
 Dropping inside an agent is a warning by default, and an error only for facts the trace marks as `carry` (they must reach the end). Additions and status changes inside an agent aren't checked at all, because writing instructions and doing tasks is the agent's job.
@@ -531,17 +531,11 @@ Measure the performance assumption earlier (it was off by 3 to 15 times), and de
 
 | Document | What's in it |
 | --- | --- |
-| [PROGRESS.md](PROGRESS.md) | Phase-by-phase log: what was built, verified, decided, and fixed |
-| [LEARNING_NOTES.md](LEARNING_NOTES.md) | The programming concepts behind each phase, explained with the real code |
-| [PROJECT_ANALYSIS.md](PROJECT_ANALYSIS.md) | The problem, features, user workflows, and success criteria |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, data flow, the matching algorithm, the rule catalog |
 | [API_DESIGN.md](API_DESIGN.md) | The Python API and the exact command-line contract |
 | [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) | The trace and report formats, and validation rules |
-| [TECH_STACK.md](TECH_STACK.md) | Every technology used, and the alternatives rejected |
-| [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) | The phases, risks, testing strategy, and later phases |
-| [BLUEPRINT.md](BLUEPRINT.md) | The original long-term vision |
 
-**Suggested reading order** for understanding the code: this guide → `examples/trace.json` and its report → `extract.py` → `check.py` → `model.py` → `cli.py`, with LEARNING_NOTES alongside for the concepts.
+**Suggested reading order** for understanding the code: this guide → `examples/trace.json` and its report → `extract.py` → `check.py` → `model.py` → `cli.py`.
 
 ---
 
@@ -549,7 +543,7 @@ Measure the performance assumption earlier (it was off by 3 to 15 times), and de
 
 ### 17.1 Why
 
-v0.1 checked the **wire**: did the receiver get what the sender sent? Reading the research on multi-agent failures (ROADMAP_V2 §1) showed that the bigger problem is **inside agents**: an agent receives constraints, writes a shorter brief for the next agent, and leaves some out (Anthropic, Cognition, MAST). Two more findings shaped v0.2. Checking every handoff stops errors from snowballing (58.4% -> 16.2% survival in the Hallucination Snowball study). And naming the step that caused a failure is hard (8.77% for the best method in Who&When).
+v0.1 checked the **wire**: did the receiver get what the sender sent? Reading the research on multi-agent failures showed that the bigger problem is **inside agents**: an agent receives constraints, writes a shorter brief for the next agent, and leaves some out (Anthropic, Cognition, MAST). Two more findings shaped v0.2. Checking every handoff stops errors from snowballing (58.4% -> 16.2% survival in the Hallucination Snowball study). And naming the step that caused a failure is hard (8.77% for the best method in Who&When).
 
 ### 17.2 What changed, on the example
 
