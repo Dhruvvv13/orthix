@@ -2,7 +2,7 @@
 
 **What this document is:** the complete story of orthix in one place. It covers what problem it solves, how it works, what was built in each phase and *why*, every major decision and the alternatives that were rejected, how it was tested, what went wrong along the way, and what's left. Read it top to bottom once, and you should be able to explain any part of the project, line by line if needed.
 
-**Status (2026-12-15):** v0.1.0 is released, and v0.2.0, which checks whole chains, is built in 7 more phases ([§17](#17-version-02-checking-whole-chains)). 155 tests pass, and CI is green on Python 3.11 to 3.14 (Ubuntu) and on Windows. Sections 1 to 16 tell the v0.1 story, which is still how the wire check works. §17 adds what v0.2 changed. The user-facing [README.md](README.md) is the short introduction; this guide is the long one.
+**Status (2026-12-17):** v0.1.0 is the first release, v0.2.0 checks whole chains ([§17](#17-version-02-checking-whole-chains)), and v0.3.0 adds plain-text handoffs. 168 tests pass, and CI is green on Python 3.11 to 3.14 (Ubuntu) and on Windows. Sections 1 to 16 tell the v0.1 story, which is still how the wire check works. §17 adds what v0.2 changed. The user-facing [README.md](README.md) is the short introduction; this guide is the long one.
 
 ---
 
