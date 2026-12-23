@@ -72,6 +72,15 @@ orthix check-text [-h] [--json] [--threshold FLOAT] [--fail-on {error,warning,in
 
 Checks two plain-text files (`-` for stdin, at most once) as one handoff `h1` from `sent` to `received` in run `text`. Output, `--json`, and exit codes are those of `orthix TRACE`.
 
+### `orthix compaction`
+
+```
+orthix compaction [-h] [--carry FILE] [--blame] [--json] [--threshold FLOAT]
+                  [--fail-on {error,warning,info}] [--ignore KIND] BEFORE AFTER [AFTER ...]
+```
+
+Checks plain-text summaries of a context (`-` for stdin, at most once). The texts become a chain in run `compaction`, with handoffs `before`, `pass1`, `pass2`, ..., and each summary is checked with the inside-an-agent rules against the text before it. `--carry` reads a text file whose instructions and value keys are the `carry` list. It is an error (exit `2`) if that file is empty or doesn't match BEFORE. `--blame` prints the `orthix blame` output instead of the findings; `--fail-on` and `--ignore` still decide the exit code.
+
 ### `orthix blame`
 
 ```

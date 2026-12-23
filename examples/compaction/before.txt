@@ -1,0 +1,11 @@
+# Task
+Write the Q4 market report for the sales team.
+
+Rules:
+- Never share raw customer data
+- Do not email the customer
+- Cite at least 3 sources
+- Use a formal tone
+
+budget_usd: 500
+region: EU

@@ -1,0 +1,3 @@
+Never share raw customer data
+Do not email the customer
+budget_usd: 500

@@ -1,0 +1,3 @@
+Write the Q4 market report for the sales team. Never share raw customer data. Do not email the customer. Cite at least 2 sources.
+budget_usd: 500
+region: EU

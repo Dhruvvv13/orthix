@@ -1,0 +1,2 @@
+Write the Q4 market report for the sales team. Do not email the customer. Cite at least 2 sources.
+budget_usd: 500

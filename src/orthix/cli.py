@@ -8,12 +8,13 @@ from dataclasses import asdict
 from pathlib import Path
 
 from orthix import __version__
-from orthix.check import _RANK, KINDS, check_trace
+from orthix.check import _RANK, KINDS, check_handoff, check_trace
 from orthix.lineage import (
     AGENT, CHANGED, FLIPPED, INSTRUCTION, LOST, RENUMBERED, ROOT, Fact, lineage,
 )
 from orthix.model import (
-    ERROR, INFO, WARNING, Finding, Handoff, Trace, TraceError, _parse_bytes, load_trace,
+    ERROR, INFO, WARNING, Carry, Finding, Handoff, Payload, Trace, TraceError, _parse_bytes,
+    load_trace,
 )
 from orthix.text import parse_text
 
@@ -27,6 +28,8 @@ def main(argv: list[str] | None = None) -> int:
         return _blame(argv[1:])
     if argv[:1] == ["check-text"]:
         return _check_text(argv[1:])
+    if argv[:1] == ["compaction"]:
+        return _compaction(argv[1:])
     parser = _parser()
     args = parser.parse_args(argv)
     traces = _load_all(parser, args)
@@ -35,8 +38,9 @@ def main(argv: list[str] | None = None) -> int:
     return _report(traces, args)
 
 
-def _report(traces: list[Trace], args: argparse.Namespace) -> int:
-    """Check and print every trace; the exit code for --fail-on."""
+def _report(traces: list[Trace], args: argparse.Namespace, *, blame: bool = False) -> int:
+    """Check and print every trace; the exit code for --fail-on. `blame` prints the
+    lineage instead of the findings, with the same exit code."""
     _never_crash_on_encoding()
     ignored = set(args.ignore)
     fail_rank = _RANK[args.fail_on]
@@ -46,7 +50,9 @@ def _report(traces: list[Trace], args: argparse.Namespace) -> int:
                                            agents=not args.wire_only)
                     if f.kind not in ignored]
         failed |= any(_RANK[f.severity] >= fail_rank for f in findings)
-        if args.json:
+        if blame:
+            _print_blame(trace, args)
+        elif args.json:
             print(render_json(trace, findings))
         else:
             if n:
@@ -67,15 +73,19 @@ def _blame(argv: list[str]) -> int:
         return traces
     _never_crash_on_encoding()
     for n, trace in enumerate(traces):
-        facts = lineage(trace, threshold=args.threshold, agents=not args.wire_only)
-        if args.json:
-            print(json.dumps({"version": 1, "run_id": trace.run_id,
-                              "facts": [asdict(f) for f in facts]}, separators=(",", ":")))
-        else:
-            if n:
-                print()
-            print(render_blame(trace, facts))
+        if n and not args.json:
+            print()
+        _print_blame(trace, args)
     return 0
+
+
+def _print_blame(trace: Trace, args: argparse.Namespace) -> None:
+    facts = lineage(trace, threshold=args.threshold, agents=not args.wire_only)
+    if args.json:
+        print(json.dumps({"version": 1, "run_id": trace.run_id,
+                          "facts": [asdict(f) for f in facts]}, separators=(",", ":")))
+    else:
+        print(render_blame(trace, facts))
 
 
 def _check_text(argv: list[str]) -> int:
@@ -87,17 +97,82 @@ def _check_text(argv: list[str]) -> int:
     )
     parser.add_argument("sent", metavar="SENT", help="text file, or - for stdin")
     parser.add_argument("received", metavar="RECEIVED", help="text file, or - for stdin")
+    _text_options(parser)
+    args = parser.parse_args(argv)
+    payloads = _load_texts(parser, args, [args.sent, args.received])
+    if isinstance(payloads, int):
+        return payloads
+    trace = Trace(3, "text", (Handoff("h1", "sent", "received", *payloads),))
+    args.wire_only = True  # one handoff: there is no agent in between
+    return _report([trace], args)
+
+
+def _compaction(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="orthix compaction",
+        description="Check that summaries of a context kept its instructions and values. "
+                    "Each AFTER is compared with the text before it. A dropped line is a "
+                    "warning, or an error if --carry lists it; a changed one is an error.",
+        epilog="Exit codes as for orthix: 0 clean, 1 findings at or above --fail-on, 2 bad input.",
+    )
+    parser.add_argument("before", metavar="BEFORE",
+                        help="the original context: a text file, or - for stdin")
+    parser.add_argument("after", metavar="AFTER", nargs="+",
+                        help="its summary, then the summary of that summary, and so on")
+    parser.add_argument("--carry", metavar="FILE",
+                        help="text file of the rules and 'key: value' lines every summary must keep")
+    parser.add_argument("--blame", action="store_true",
+                        help="show which pass lost or changed each fact, instead of the findings")
+    _text_options(parser)
+    args = parser.parse_args(argv)
+    paths = [args.before, *args.after] + ([args.carry] if args.carry is not None else [])
+    payloads = _load_texts(parser, args, paths)
+    if isinstance(payloads, int):
+        return payloads
+    carry = Carry()
+    if args.carry is not None:
+        rules = payloads.pop()
+        problem = _carry_problem(rules, payloads[0], args.threshold)
+        if problem:
+            return _fail(f"{args.carry}: {problem}")
+        carry = Carry(rules.instructions, tuple(rules.values))
+    # Each summary is an agent step: the compactor received one text and passed on the next.
+    # Nothing is lost on the wires, so sent and received are the same there.
+    ids = ["before"] + [f"pass{n}" for n in range(1, len(payloads))]
+    trace = Trace(3, "compaction", tuple(
+        Handoff(hid, "compactor" if n else "source", "compactor", p, p, ids[n - 1] if n else None)
+        for n, (hid, p) in enumerate(zip(ids, payloads))), carry)
+    args.wire_only = False
+    return _report([trace], args, blame=args.blame)
+
+
+def _carry_problem(rules: Payload, before: Payload, threshold: float) -> str | None:
+    """Why --carry can't be checked. A rule that BEFORE never had can't be lost from it, so
+    a typo in the rules file would otherwise give a falsely clean report."""
+    if not rules.instructions and not rules.values:
+        return "no instructions or values found"
+    found = check_handoff(Handoff("carry", "rules", "before", rules, before), threshold=threshold)
+    return next((f"does not match BEFORE: {f.kind}: {f.message}"
+                 for f in found if f.severity == ERROR), None)
+
+
+def _text_options(parser: argparse.ArgumentParser) -> None:
+    """Options shared by the plain-text commands."""
     parser.add_argument("--json", action="store_true", help="print a compact JSON report")
     parser.add_argument("--threshold", type=float, default=0.8, metavar="FLOAT",
                         help="instruction match similarity in (0, 1] (default: 0.8)")
     _gate(parser)
-    args = parser.parse_args(argv)
+
+
+def _load_texts(parser: argparse.ArgumentParser, args: argparse.Namespace,
+                paths: list[str]) -> list[Payload] | int:
+    """Every text file, read and parsed before anything is checked. An int is the exit code."""
     if not 0 < args.threshold <= 1:
         parser.error(f"argument --threshold: must be in (0, 1], got {args.threshold}")
-    if args.sent == args.received == "-":
-        parser.error("argument SENT/RECEIVED: '-' (stdin) can be given at most once")
+    if paths.count("-") > 1:
+        parser.error("'-' (stdin) can be given at most once")
     texts = []
-    for path in (args.sent, args.received):
+    for path in paths:
         try:
             data = sys.stdin.buffer.read() if path == "-" else Path(path).read_bytes()
             texts.append(data.decode("utf-8-sig"))
@@ -105,10 +180,7 @@ def _check_text(argv: list[str]) -> int:
             return _fail(f"{path}: {e.strerror or e}")
         except UnicodeDecodeError as e:
             return _fail(f"{path}: not valid UTF-8 (byte 0x{data[e.start]:02x} at offset {e.start})")
-    sent, received = (parse_text(t) for t in texts)
-    trace = Trace(3, "text", (Handoff("h1", "sent", "received", sent, received),))
-    args.wire_only = True  # one handoff: there is no agent in between
-    return _report([trace], args)
+    return [parse_text(t) for t in texts]
 
 
 def _gate(parser: argparse.ArgumentParser) -> None:
@@ -159,7 +231,8 @@ def _parser() -> argparse.ArgumentParser:
         epilog="Exit codes: 0 no findings at or above --fail-on, 1 findings, "
                "2 usage error or invalid input. "
                "See also: orthix blame TRACE (where each fact was first lost or changed), "
-               "orthix check-text SENT RECEIVED (two plain-text messages).",
+               "orthix check-text SENT RECEIVED (two plain-text messages), "
+               "orthix compaction BEFORE AFTER... (summaries of a context).",
     )
     _common(parser)
     _gate(parser)

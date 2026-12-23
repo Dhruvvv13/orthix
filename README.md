@@ -4,7 +4,7 @@ Find where a multi-agent run lost or changed an instruction, and which agent did
 
 When one AI agent hands work to another, things go missing on the way. "Do not email the customer" becomes "Email the customer", a budget of 500 becomes 50, a rule the planner set never reaches the writer, or a task is marked done with nothing to show for it. Every agent looks fine on its own, so nobody notices, and when the final answer is wrong, nobody can say which step broke it.
 
-Research on multi-agent failures points the same way. Most failures come from coordination between agents rather than from any single model ([MAST, NeurIPS 2025](https://arxiv.org/abs/2503.13657)). Agents drop context when they re-delegate ([Anthropic](https://www.anthropic.com/engineering/multi-agent-research-system), [Cognition](https://cognition.ai/blog/dont-build-multi-agents)). Checking every handoff stops errors from snowballing ([2026](https://arxiv.org/abs/2608.14588)). And finding the step that caused a failure is hard: the best method in [Who&When (ICML 2025)](https://arxiv.org/abs/2505.00212) found it 8.77% of the time.
+Research on multi-agent failures points the same way. Most failures come from coordination between agents rather than from any single model ([MAST, NeurIPS 2025](https://arxiv.org/abs/2503.13657)). Agents drop context when they re-delegate ([Anthropic](https://www.anthropic.com/engineering/multi-agent-research-system), [Cognition](https://cognition.ai/blog/dont-build-multi-agents)). Checking every handoff stops errors from snowballing ([2026](https://arxiv.org/abs/2608.14588)). And finding the step that caused a failure is hard: the best method in [Who&When (ICML 2025)](https://arxiv.org/abs/2505.00212) found it only 14.2% of the time on average.
 
 orthix reads a recorded trace of the handoffs and checks two things:
 - **on the wire:** did the next agent receive what was sent?
@@ -181,6 +181,52 @@ h1  sent -> received
 ```
 
 Each sentence or bullet becomes an instruction, and a `key: value` line becomes a value when the value is a number, `true`/`false`, or at most three words. Headings and short labels such as `Constraints:` are skipped. From Python, use `orthix.check_text(sent, received)`. `guard` and `Recorder` also accept plain text, and a `"version": 3` trace may give any `sent` or `received` as a string ([examples/trace_text.json](https://github.com/Dhruvvv13/orthix/blob/main/examples/trace_text.json)). Tasks still need the JSON form.
+
+## Check a summary: `orthix compaction`
+
+When a long context is summarized to save space, rules can disappear. `compaction` compares the original text with its summary. Give several summaries in order and each one is compared with the one before it:
+
+```console
+$ cd examples/compaction
+$ orthix compaction before.txt pass1.txt pass2.txt pass3.txt --carry rules.txt
+orthix: run compaction | 4 handoffs | 4 findings (2 error, 2 warning)
+
+before => pass1  inside compactor
+  warning  lost_instruction  "Use a formal tone" not passed on (closest: "Don't email the customer" at 0.46)
+
+pass1 => pass2  inside compactor
+  error    number_changed    "Cite at least 3 sources" -> "Cite at least 2 sources"
+
+pass2 => pass3  inside compactor
+  error    lost_instruction  carried: "Never share raw customer data" not passed on (closest: "Do not email the customer" at 0.54)
+  warning  missing_value     region: "EU" not passed on
+$ echo $?
+1
+```
+
+`--carry FILE` lists the rules and `key: value` lines that every summary must keep. Dropping one of them is an error; dropping anything else is a warning, because summaries are meant to drop things. Without `--carry`, a lost rule is therefore only a warning (use `--fail-on warning` to fail on any loss). A changed number, value, or "not" is always an error. New sentences are not reported. If the rules file doesn't match the original text, orthix exits with 2 instead of giving a falsely clean report.
+
+`--blame` follows each fact from the original and shows which pass lost it. The exit code stays the same:
+
+```console
+$ orthix compaction before.txt pass1.txt pass2.txt pass3.txt --carry rules.txt --blame
+orthix blame: run compaction | 7 facts | 4 changed or lost | 0 added after the start
+
+"Never share raw customer data"  sent by source at before, carried
+  pass2 => pass3  inside compactor   lost
+
+"Cite at least 3 sources"  sent by source at before
+  pass1 => pass2  inside compactor   numbers changed: "Cite at least 2 sources"
+
+"Use a formal tone"  sent by source at before
+  before => pass1  inside compactor  lost
+
+region: "EU"  sent by source at before
+  pass2 => pass3  inside compactor   lost
+$ cd ../..
+```
+
+Text is read as in `check-text`, and `--json`, `--threshold`, `--fail-on`, and `--ignore` work the same way. A summary that rephrases a rule heavily, or merges several into one sentence, can be reported as having lost it.
 
 ## Writing a trace
 

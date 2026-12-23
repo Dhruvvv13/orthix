@@ -543,7 +543,7 @@ Measure the performance assumption earlier (it was off by 3 to 15 times), and de
 
 ### 17.1 Why
 
-v0.1 checked the **wire**: did the receiver get what the sender sent? Reading the research on multi-agent failures showed that the bigger problem is **inside agents**: an agent receives constraints, writes a shorter brief for the next agent, and leaves some out (Anthropic, Cognition, MAST). Two more findings shaped v0.2. Checking every handoff stops errors from snowballing (58.4% -> 16.2% survival in the Hallucination Snowball study). And naming the step that caused a failure is hard (8.77% for the best method in Who&When).
+v0.1 checked the **wire**: did the receiver get what the sender sent? Reading the research on multi-agent failures showed that the bigger problem is **inside agents**: an agent receives constraints, writes a shorter brief for the next agent, and leaves some out (Anthropic, Cognition, MAST). Two more findings shaped v0.2. Checking every handoff stops errors from snowballing (58.4% -> 16.2% survival in the Hallucination Snowball study). And naming the step that caused a failure is hard (14.2% on average for the best method in Who&When).
 
 ### 17.2 What changed, on the example
 
