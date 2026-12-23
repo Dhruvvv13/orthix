@@ -4,7 +4,7 @@ orthix follows semantic versioning. Before 1.0, a minor release may change behav
 
 ## 0.4.0 (unreleased)
 
-Everything new is opt-in: version 1 and 2 traces still give the output of 0.2.0.
+New checks are opt-in. Apart from the fix below, version 1 and 2 traces give the output of 0.2.0.
 
 ### Added
 - **Compaction check.** `orthix compaction BEFORE AFTER [AFTER ...]` checks whether summaries of a context kept its instructions and values. `--carry FILE` lists what every summary must keep, and `--blame` shows which pass lost each fact.
@@ -17,8 +17,8 @@ Everything new is opt-in: version 1 and 2 traces still give the output of 0.2.0.
 - `orthix blame` and `lineage()` accept the same checks.
 - **EVALUATION.md** (`bench/evaluate.py`): orthix on four third-party datasets.
 
-### Known issue
-- Two instructions that differ only in a number ("Retry 3 times", "Retry 5 times") are paired by position, so swapping their order is reported as two `number_changed`. With an opt-in check on, identical instructions pair first and this doesn't happen. The default is unchanged so that existing traces keep their reports.
+### Fixed
+- Two instructions that differ only in a number or a "not" ("Retry 3 times", "Retry 5 times") were paired by position, so swapping their order was reported as two changes. Identical instructions now pair first. **This can remove false findings from the report of an existing trace.**
 
 ## 0.3.0 (2026-12-17)
 

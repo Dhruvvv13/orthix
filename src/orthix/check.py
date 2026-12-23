@@ -55,7 +55,7 @@ def _score(a: str, b: str) -> float:
 
 def _match(
     sent: list[str], received: list[str], threshold: float, scores: dict[tuple[int, int], float],
-    texts: tuple[tuple[str, ...], tuple[str, ...]] | None = None,
+    texts: tuple[tuple[str, ...], tuple[str, ...]],
 ) -> tuple[list[tuple[int, int]], list[int], list[int]]:
     """Pair sent with received instructions one-to-one (ARCHITECTURE 4.2).
 
@@ -63,29 +63,20 @@ def _match(
     Every full ratio computed is stored in `scores`, so callers can reuse it.
     `texts`, the original instructions, makes identical ones pair first. Without it, two
     instructions with one skeleton ("Retry 3 times", "Retry 5 times") pair in order, so
-    swapping their places reads as two changes. ponytail: passed only for repair and when an
-    opt-in check is on, because v3 promised to keep the default report; make it the default
-    in a release that may change reports.
+    swapping their places reads as two changes.
     """
     pairs: list[tuple[int, int]] = []
     free_sent = list(range(len(sent)))
     free_recv = list(range(len(received)))
 
-    if texts:
+    # 1. Identical instructions, then exact skeletons: score 1.0, no difflib call.
+    for left, right in (texts, (sent, received)):
         for i in list(free_sent):
-            j = next((j for j in free_recv if texts[0][i] == texts[1][j]), None)
+            j = next((j for j in free_recv if left[i] == right[j]), None)
             if j is not None:
                 pairs.append((i, j))
                 free_sent.remove(i)
                 free_recv.remove(j)
-
-    # 1. Exact skeletons pair first: score 1.0, no difflib call.
-    for i in list(free_sent):
-        j = next((j for j in free_recv if sent[i] == received[j]), None)
-        if j is not None:
-            pairs.append((i, j))
-            free_sent.remove(i)
-            free_recv.remove(j)
 
     # 2. Score the rest, skipping pairs whose cheap upper bounds are already too low.
     # ponytail: n*m full ratios in the worst case (about 45 ms for 20x20 instructions of
@@ -236,7 +227,6 @@ def guard(before: Payload | dict | str, after: Payload | dict | str, *, agent: s
 
     def check_step(after: Payload) -> list[Finding]:
         return _compare(handoff, b, after, threshold, agent=agent, carried=carried, opts=opts,
-                        identical_first=repair,
                         sources=dict.fromkeys(range(len(b.instructions)), b.source))
 
     findings = check_step(a)
@@ -281,7 +271,6 @@ class _Carried:
 def _compare(handoff: Handoff, sent: Payload, recv: Payload, threshold: float, *,
              agent: str | None = None, parent_id: str | None = None,
              carried: _Carried = _Carried(), opts: _Opts = _Opts(),
-             identical_first: bool = False,
              sources: dict[int, str | None] | None = None) -> list[Finding]:
     """The rules for one comparison: the wire (`agent` is None), or inside `agent`, where
     `sent` is what it received at `parent_id` and `recv` is what it passed on.
@@ -315,7 +304,7 @@ def _compare(handoff: Handoff, sent: Payload, recv: Payload, threshold: float, *
     scores: dict[tuple[int, int], float] = {}
     pairs, lost, added = _match(
         sent_skel, recv_skel, threshold, scores,
-        (sent.instructions, recv.instructions) if identical_first or opts.checks else None)
+        (sent.instructions, recv.instructions))
 
     for i in lost:
         text = sent.instructions[i]

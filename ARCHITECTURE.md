@@ -74,7 +74,7 @@ flowchart LR
 ### 4.2 Instruction matching
 
 1. Build the skeleton of every sent and received instruction.
-2. Pair up exact skeleton matches first (score 1.0, no difflib call). In a faithful handoff this pairs almost everything.
+2. Pair up identical instructions first (since v0.4), then exact skeleton matches (score 1.0, no difflib call). In a faithful handoff this pairs almost everything.
 3. Score each remaining (sent, received) pair with `SequenceMatcher(None, a, b)`. Pairs whose `real_quick_ratio()` or `quick_ratio()` upper bound is already below `threshold` are skipped before the full `ratio()`.
 4. Greedy one-to-one assignment: take the highest-scoring pair, remove both, and repeat while the score is at least `threshold` (default `0.8`). Ties are broken by sent index, then received index, so output is deterministic.
 5. Matched pairs go to the rules below. Leftover sent instructions are lost. Leftover received instructions are added.
@@ -139,8 +139,6 @@ Both opt-in checks run on instructions that are already paired, next to the nega
 
 - **`terms`** compares the content words of the two skeletons: function words are ignored, a crude stemmer equates "flight" and "flights", and words are counted, so swapping one of two uses shows. It fires only when each side has a word the other lacks. An addition ("please") or an omission alone is not a swap. All-capital words keep their identity, so "US" is not the pronoun "us".
 - **`qualifiers`** uses a word list grouped by meaning (`extract.QUALIFIERS`). Losing the whole group counts, so "unconfirmed" -> "not confirmed" doesn't fire. "must" counts only when something weaker replaced it. A flipped pair is skipped, because `polarity_flip` already reports it.
-
-With either check on, identical instructions pair before equal skeletons do. Without one, the v0.2 order is kept, so existing traces keep their reports.
 
 **Trust.** `lineage` gives every fact the least trusted `source` among the payloads it was in. For each agent, `check_trace` takes the instructions it received whose source is `tool` or `web`, and reports the ones it passed on. A trace with no `source` skips this step.
 

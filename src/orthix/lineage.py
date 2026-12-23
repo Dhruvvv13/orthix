@@ -89,7 +89,7 @@ def _follow(trace: Trace, threshold: float, agents: bool, opts: _Opts = _Opts()
         a_skel = [skeleton(s) for s in after.instructions]
         pairs, lost, _ = _match(
             b_skel, a_skel, threshold, {},
-            (before.instructions, after.instructions) if opts.checks else None)
+            (before.instructions, after.instructions))
         next_instr: list[Fact | None] = [None] * len(after.instructions)
 
         for i in lost:

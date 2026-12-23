@@ -478,7 +478,6 @@ orthix compares text; it does not understand it. Known gaps, measured in [BENCHM
 
 - **Similar-looking substitutions are often silent by default.** "Notify the sales team" -> "Notify the legal team" pairs as the same instruction, and within a pair only negation and numbers are compared. Turn on `--check terms`.
 - **The same words in another order are silent**, even with the checks: "Move it from A to B" -> "Move it from B to A".
-- **Reordered look-alikes raise a false alarm by default.** Two instructions that differ only in a number are paired by position, so swapping their places reads as two changed numbers. Turning on either check avoids it.
 - **Heavy paraphrases raise false alarms.** Passive voice, reordered clauses, and synonyms can fall below the threshold and show up as one lost and one added instruction.
 - **Plain text is read line by line.** A `key: value` pair counts only on its own line, a sentence splits only before a capital letter or digit, and an abbreviation such as "Mr. Smith" splits a sentence.
 - **Numbers written as words** ("five") are not detected as numbers.

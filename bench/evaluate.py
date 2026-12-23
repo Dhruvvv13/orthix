@@ -221,9 +221,7 @@ def render(cache: str) -> str:
                  *(flagged(v, o) for _, o in CONFIGS)] for k, v in logs.items()]),
         "An earlier run with another seed found two bugs: a swap of a word used twice in the "
         "sentence was missed, and two sentences differing only in a number raised a false "
-        "alarm when their order changed. Both were fixed for runs with an opt-in check, and "
-        "the seed was changed. The second is still there without a check, because fixing it "
-        "changes the reports of existing traces.",
+        "alarm when their order changed. Both were fixed, and the seed was changed.",
         "",
         "## 3. Hard paraphrases",
         "",

@@ -28,7 +28,7 @@ Data: the human-labelled traces of *MAST-Data* ([arXiv 2503.13657](https://arxiv
 | number | 139 | 100% (139/139) | 100% (139/139) | 100% (139/139) |
 | word swap | 272 | 2% (6/272) | 100% (272/272) | 100% (272/272) |
 
-An earlier run with another seed found two bugs: a swap of a word used twice in the sentence was missed, and two sentences differing only in a number raised a false alarm when their order changed. Both were fixed for runs with an opt-in check, and the seed was changed. The second is still there without a check, because fixing it changes the reports of existing traces.
+An earlier run with another seed found two bugs: a swap of a word used twice in the sentence was missed, and two sentences differing only in a number raised a false alarm when their order changed. Both were fixed, and the seed was changed.
 
 ## 3. Hard paraphrases
 

@@ -643,7 +643,7 @@ Then it was run on data nobody here wrote. On the PAWS paraphrase set it fails: 
 
 - **"US" was read as "us".** Text is lowercased before comparing, so the country became a pronoun and was ignored. All-capital words now keep their identity.
 - **A swap of a repeated word was missed**, because words were compared as a set. Found on real agent logs. They are now counted.
-- **An old bug, also found on real logs:** two sentences that differ only in a number, sent in the other order, are reported as two changed numbers. It is fixed when an opt-in check is on. The default is unchanged, because v3 promised existing traces the same report.
+- **An old bug, also found on real logs:** two sentences that differ only in a number, sent in the other order, are reported as two changed numbers. Identical instructions now pair first. This is the one change in v0.4 that can alter an existing trace's report, by removing false findings.
 - **A web page that is read as rules.** `source` had to work on plain text too, since web content is never JSON. That is why `{"text": ..., "source": ...}` exists.
 
 - **Tests that looked complete and weren't.** 28 deliberate bugs were planted in the new code, and the first version of the tests missed 8. Each miss became a test, and the re-run caught all 28.
