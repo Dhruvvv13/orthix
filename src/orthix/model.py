@@ -9,7 +9,7 @@ that writes one).
 import json
 import math
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +33,7 @@ class Payload:
     instructions: tuple[str, ...] = ()
     values: dict[str, Value] = field(default_factory=dict)
     tasks: tuple[Task, ...] = ()
+    source: str | None = None  # who wrote it: one of SOURCES (trace version 3)
 
 
 @dataclass(frozen=True)
@@ -88,7 +89,8 @@ class Finding:
 # --- Parsing and validation (DATABASE_SCHEMA section 1) ---------------------
 
 TRACE_VERSIONS = (1, 2, 3)  # 2 adds "parent" (handoff) and "carry" (trace);
-# 3 also allows a payload to be a plain-text string (see orthix.text)
+# 3 also allows a payload to be plain text (see orthix.text) and to name its "source"
+SOURCES = ("user", "agent", "tool", "web")  # most to least trusted
 STATUSES = ("pending", "in_progress", "done", "failed")
 
 
@@ -284,12 +286,28 @@ def _payload_or_text(obj: Any, path: str, version: int) -> Payload:
             raise TraceError('a plain-text payload requires "version": 3', path)
         from orthix.text import parse_text  # here, not at the top: text imports model
         return parse_text(obj)
-    return _payload(obj, path)
+    if version < 3 and isinstance(obj, dict):
+        for key in ("source", "text"):
+            if key in obj:
+                raise TraceError('requires "version": 3', _join(path, key))
+    return _payload(obj, path, version)
 
 
-def _payload(obj: Any, path: str) -> Payload:
-    _fields(obj, path, ("instructions", "values", "tasks"), ())
+def _payload(obj: Any, path: str, version: int = 3) -> Payload:
+    _expect(obj, "object", path)
+    source = obj.get("source")
+    if "source" in obj and source not in SOURCES:
+        raise TraceError(f"{json.dumps(source, default=str)} is not one of {', '.join(SOURCES)}",
+                         _join(path, "source"))
+    if "text" in obj:  # plain text that also needs a source
+        _fields(obj, path, ("text", "source"), ())
+        from orthix.text import parse_text
+        return replace(parse_text(_string(obj["text"], _join(path, "text"), nonempty=False)),
+                       source=source)
+    fields = ("instructions", "values", "tasks")
+    _fields(obj, path, fields + (("source",) if version >= 3 else ()), ())
     return Payload(
+        source=source,
         instructions=_strings(obj, "instructions", path),
         values=_values(obj.get("values", {}), _join(path, "values")),
         tasks=_tasks(obj.get("tasks", []), _join(path, "tasks")),

@@ -60,8 +60,9 @@ class Recorder:
         if parent is not None:
             entry["parent"] = None if parent is False else parent
             candidate["version"] = max(candidate["version"], 2)
-        if isinstance(entry["sent"], str) or isinstance(entry["received"], str):
-            candidate["version"] = 3  # plain-text payloads
+        if any(isinstance(p, str) or isinstance(p, dict) and ("source" in p or "text" in p)
+               for p in (entry["sent"], entry["received"])):
+            candidate["version"] = 3  # plain text, or a named source
         candidate["handoffs"] = self._obj["handoffs"] + [entry]
         # ponytail: re-validates the whole trace per call, O(n^2) over a run; fine for
         # hundreds of handoffs, validate only the new entry if runs reach the thousands.

@@ -20,7 +20,7 @@ KINDS = (
     "lost_instruction", "polarity_flip", "number_changed", "added_instruction",
     "missing_value", "changed_value", "added_value",
     "missing_task", "status_changed", "unsupported_done",
-    "qualifier_dropped",
+    "qualifier_dropped", "untrusted_instruction",
 )
 
 # Opt-in checks: off by default, so an unchanged trace keeps its report and exit code.
@@ -154,12 +154,16 @@ def check_trace(trace: Trace, *, threshold: float = 0.8, agents: bool = True,
     by_id = {h.id: h for h in trace.handoffs}
     carried = _Carried(tuple(skeleton(c) for c in trace.carry.instructions),
                        frozenset(trace.carry.values))
+    sources: dict[str, dict[int, str]] = {}
+    if agents and any(p.source for h in trace.handoffs for p in (h.sent, h.received)):
+        from orthix.lineage import _follow  # here, not at the top: lineage imports check
+        sources = _follow(trace, threshold, agents)[1]
     findings: list[Finding] = []
     for h in trace.handoffs:
         if agents and h.parent is not None:
             findings += _compare(h, by_id[h.parent].received, h.sent, threshold,
                                  agent=h.from_agent, parent_id=h.parent, carried=carried,
-                                 opts=opts)
+                                 opts=opts, sources=sources.get(h.id))
         findings += _compare(h, h.sent, h.received, threshold, opts=opts)
     return findings
 
@@ -172,6 +176,7 @@ def check_handoff(handoff: Handoff, *, threshold: float = 0.8, check: Iterable[s
                     opts=_Opts.of(check, qualifiers))
 
 
+_UNTRUSTED = ("tool", "web")
 _RANK = {ERROR: 3, WARNING: 2, INFO: 1}
 
 
@@ -230,7 +235,8 @@ def guard(before: Payload | dict | str, after: Payload | dict | str, *, agent: s
 
     def check_step(after: Payload) -> list[Finding]:
         return _compare(handoff, b, after, threshold, agent=agent, carried=carried, opts=opts,
-                        identical_first=repair)
+                        identical_first=repair,
+                        sources=dict.fromkeys(range(len(b.instructions)), b.source))
 
     findings = check_step(a)
     fixed = _repair(b, a, threshold, carried, opts) if repair else a
@@ -274,7 +280,8 @@ class _Carried:
 def _compare(handoff: Handoff, sent: Payload, recv: Payload, threshold: float, *,
              agent: str | None = None, parent_id: str | None = None,
              carried: _Carried = _Carried(), opts: _Opts = _Opts(),
-             identical_first: bool = False) -> list[Finding]:
+             identical_first: bool = False,
+             sources: dict[int, str | None] | None = None) -> list[Finding]:
     """The rules for one comparison: the wire (`agent` is None), or inside `agent`, where
     `sent` is what it received at `parent_id` and `recv` is what it passed on.
 
@@ -350,6 +357,14 @@ def _compare(handoff: Handoff, sent: Payload, recv: Payload, threshold: float, *
                 add("qualifier_dropped", severity,
                     f'"{a}" -> "{b}" (lost: {", ".join(gone)})',
                     sent=a, received=b, qualifiers=gone, **extra)
+
+    if inside and sources:
+        for i, j in pairs:
+            if sources.get(i) in _UNTRUSTED:
+                text = recv.instructions[j]
+                add("untrusted_instruction", WARNING,
+                    f'"{text}" came from {sources[i]} content and was passed on',
+                    sent=sent.instructions[i], received=text, source=sources[i])
 
     if not inside:
         for j in added:

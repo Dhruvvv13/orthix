@@ -10,6 +10,7 @@ orthix follows semantic versioning. Before 1.0, a minor release may change behav
 - **Auto-repair in `guard`.** `guard(..., repair=True)` puts dropped or changed *carried* facts back word for word and returns `(payload, findings)`. It touches nothing else, and still raises for what it can't fix.
 - **Framework integrations** (`orthix.integrations`, no new dependency). `ClaudeHooks` for the Claude Agent SDK and `orthix hook --rules FILE` for Claude Code deny a subagent brief that lost a rule, tell the lead agent which one, and record briefs and results. `openai_filter` records what an OpenAI Agents SDK handoff filter dropped, and can stop the run.
 - `Recorder.resume(path)`, and `Recorder.handoff(parent=False)` to start a new chain.
+- **Trust labels (trace version 3).** A payload may name its `source` (`user`, `agent`, `tool`, or `web`). An instruction that arrived in `tool` or `web` content and that an agent passes on is reported as `untrusted_instruction`, a warning. `guard` does the same at run time. A payload may also be `{"text": "...", "source": "web"}`. Traces without `source` behave as before.
 
 ## 0.3.0 (2026-12-17)
 

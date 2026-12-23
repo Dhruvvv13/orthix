@@ -11,7 +11,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from orthix import __version__
-from orthix.check import _RANK, CHECKS, KINDS, check_handoff, check_trace
+from orthix.check import _RANK, _UNTRUSTED, CHECKS, KINDS, check_handoff, check_trace
 from orthix.lineage import (
     AGENT, CHANGED, FLIPPED, INSTRUCTION, LOST, RENUMBERED, ROOT, Fact, lineage,
 )
@@ -90,9 +90,16 @@ def _print_blame(trace: Trace, args: argparse.Namespace) -> None:
     facts = lineage(trace, threshold=args.threshold, agents=not args.wire_only)
     if args.json:
         print(json.dumps({"version": 1, "run_id": trace.run_id,
-                          "facts": [asdict(f) for f in facts]}, separators=(",", ":")))
+                          "facts": [_fact_dict(f) for f in facts]}, separators=(",", ":")))
     else:
         print(render_blame(trace, facts))
+
+
+def _fact_dict(fact: Fact) -> dict:
+    entry = asdict(fact)
+    if fact.source is None:  # only a trace that names sources gets the new key
+        del entry["source"]
+    return entry
 
 
 def _check_text(argv: list[str]) -> int:
@@ -407,13 +414,14 @@ def render_blame(trace: Trace, facts: list[Fact]) -> str:
     added = sum(1 for f in facts if f.where != ROOT)
     head = (f"orthix blame: run {trace.run_id} | {_plural(len(facts), 'fact')} | "
             f"{changed} changed or lost | {added} added after the start")
-    shown = [f for f in facts if f.events or f.where != ROOT]
+    shown = [f for f in facts if f.events or f.where != ROOT or f.source in _UNTRUSTED]
     width = max((len(place(e.handoff_id, e.where)) for f in shown for e in f.events), default=0)
     verbs = {LOST: "lost", FLIPPED: "flipped", RENUMBERED: "numbers changed", CHANGED: "changed"}
     lines = [head]
     for f in shown:
         lines += ["", f"{_fact(f.kind, f.key, f.value)}  {origin(f)}"
-                      + (", carried" if f.carried else "")]
+                      + (", carried" if f.carried else "")
+                      + (f", source {f.source}" if f.source else "")]
         for e in f.events:
             what = verbs[e.change]
             if e.after is not None:
