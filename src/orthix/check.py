@@ -5,9 +5,11 @@ Pure functions only: nothing here reads files or prints.
 """
 
 import json
+from collections.abc import Iterable
+from dataclasses import dataclass
 from difflib import SequenceMatcher
 
-from orthix.extract import is_negated, numbers, skeleton
+from orthix.extract import dropped_qualifiers, is_negated, numbers, skeleton
 from orthix.model import (
     ERROR, INFO, WARNING, Carry, Finding, Handoff, Payload, Trace, Value, _payload,
 )
@@ -18,7 +20,32 @@ KINDS = (
     "lost_instruction", "polarity_flip", "number_changed", "added_instruction",
     "missing_value", "changed_value", "added_value",
     "missing_task", "status_changed", "unsupported_done",
+    "qualifier_dropped",
 )
+
+# Opt-in checks: off by default, so an unchanged trace keeps its report and exit code.
+CHECKS = ("qualifiers",)
+
+
+@dataclass(frozen=True)
+class _Opts:
+    """Which opt-in checks run, validated once at each public entry point."""
+    checks: frozenset[str] = frozenset()
+    qualifiers: tuple[str, ...] = ()
+
+    @classmethod
+    def of(cls, check: Iterable[str], qualifiers: Iterable[str]) -> "_Opts":
+        if isinstance(check, str) or isinstance(qualifiers, str):
+            raise TypeError("check and qualifiers take a list of strings, not one string")
+        checks, extra = frozenset(check), tuple(qualifiers)
+        unknown = sorted(checks - set(CHECKS))
+        if unknown:
+            raise ValueError(f"unknown check {unknown[0]!r} (expected one of: {', '.join(CHECKS)})")
+        if extra and "qualifiers" not in checks:
+            raise ValueError('qualifiers needs check=["qualifiers"]')
+        if not all(isinstance(q, str) and q.strip() for q in extra):
+            raise ValueError("a qualifier must be a non-empty string")
+        return cls(checks, extra)
 
 
 def _score(a: str, b: str) -> float:
@@ -103,11 +130,14 @@ def _check_threshold(threshold: float) -> None:
         raise ValueError(f"threshold must be in (0, 1], got {threshold!r}")
 
 
-def check_trace(trace: Trace, *, threshold: float = 0.8, agents: bool = True) -> list[Finding]:
+def check_trace(trace: Trace, *, threshold: float = 0.8, agents: bool = True,
+                check: Iterable[str] = (), qualifiers: Iterable[str] = ()) -> list[Finding]:
     """All findings, in handoff order. For each handoff with a parent, the findings
     inside its sending agent come first (that happened first), then its wire findings.
-    `agents=False` checks only the wire, as orthix 0.1 did."""
+    `agents=False` checks only the wire, as orthix 0.1 did. `check` turns on opt-in
+    checks (CHECKS), and `qualifiers` adds words to the "qualifiers" one."""
     _check_threshold(threshold)  # even with no handoffs, so a bad value never passes silently
+    opts = _Opts.of(check, qualifiers)
     by_id = {h.id: h for h in trace.handoffs}
     carried = _Carried(tuple(skeleton(c) for c in trace.carry.instructions),
                        frozenset(trace.carry.values))
@@ -115,15 +145,18 @@ def check_trace(trace: Trace, *, threshold: float = 0.8, agents: bool = True) ->
     for h in trace.handoffs:
         if agents and h.parent is not None:
             findings += _compare(h, by_id[h.parent].received, h.sent, threshold,
-                                 agent=h.from_agent, parent_id=h.parent, carried=carried)
-        findings += _compare(h, h.sent, h.received, threshold)
+                                 agent=h.from_agent, parent_id=h.parent, carried=carried,
+                                 opts=opts)
+        findings += _compare(h, h.sent, h.received, threshold, opts=opts)
     return findings
 
 
-def check_handoff(handoff: Handoff, *, threshold: float = 0.8) -> list[Finding]:
+def check_handoff(handoff: Handoff, *, threshold: float = 0.8, check: Iterable[str] = (),
+                  qualifiers: Iterable[str] = ()) -> list[Finding]:
     """All wire findings for one handoff, in rule-catalog order, then item order."""
     _check_threshold(threshold)
-    return _compare(handoff, handoff.sent, handoff.received, threshold)
+    return _compare(handoff, handoff.sent, handoff.received, threshold,
+                    opts=_Opts.of(check, qualifiers))
 
 
 _RANK = {ERROR: 3, WARNING: 2, INFO: 1}
@@ -147,16 +180,17 @@ def _coerce(payload: Payload | dict | str, path: str) -> Payload:
     return _payload(payload, path)
 
 
-def check_text(sent: str, received: str, *, threshold: float = 0.8) -> list[Finding]:
+def check_text(sent: str, received: str, *, threshold: float = 0.8, check: Iterable[str] = (),
+               qualifiers: Iterable[str] = ()) -> list[Finding]:
     """Wire findings for two plain-text messages (see orthix.text for how they are read)."""
-    _check_threshold(threshold)
     handoff = Handoff("h1", "sender", "receiver", parse_text(sent), parse_text(received))
-    return _compare(handoff, handoff.sent, handoff.received, threshold)
+    return check_handoff(handoff, threshold=threshold, check=check, qualifiers=qualifiers)
 
 
 def guard(before: Payload | dict | str, after: Payload | dict | str, *, agent: str | None = None,
           carry: Carry = Carry(), fail_on: str = ERROR, threshold: float = 0.8,
-          handoff_id: str = "guard") -> list[Finding]:
+          handoff_id: str = "guard", check: Iterable[str] = (),
+          qualifiers: Iterable[str] = ()) -> list[Finding]:
     """Check one step at run time, before the next agent acts on it.
 
     On the wire: `guard(sent, received)`. Inside an agent: `guard(what_it_received,
@@ -166,17 +200,18 @@ def guard(before: Payload | dict | str, after: Payload | dict | str, *, agent: s
     above `fail_on`; otherwise returns the findings below it.
     """
     _check_threshold(threshold)
+    opts = _Opts.of(check, qualifiers)
     if fail_on not in _RANK:
         raise ValueError(f"fail_on must be one of error, warning, info, got {fail_on!r}")
     b, a = _coerce(before, "before"), _coerce(after, "after")
     handoff = Handoff(handoff_id, agent or "sender", "receiver", b, a)
     if agent is None:
-        findings = _compare(handoff, b, a, threshold)
+        findings = _compare(handoff, b, a, threshold, opts=opts)
     else:
         carried = _Carried(tuple(skeleton(c) for c in carry.instructions),
                            frozenset(carry.values))
         findings = _compare(handoff, b, a, threshold, agent=agent, parent_id=None,
-                            carried=carried)
+                            carried=carried, opts=opts)
     if any(_RANK[f.severity] >= _RANK[fail_on] for f in findings):
         raise HandoffRejected(findings)
     return findings
@@ -194,7 +229,7 @@ class _Carried:
 
 def _compare(handoff: Handoff, sent: Payload, recv: Payload, threshold: float, *,
              agent: str | None = None, parent_id: str | None = None,
-             carried: _Carried = _Carried()) -> list[Finding]:
+             carried: _Carried = _Carried(), opts: _Opts = _Opts()) -> list[Finding]:
     """The rules for one comparison: the wire (`agent` is None), or inside `agent`, where
     `sent` is what it received at `parent_id` and `recv` is what it passed on.
 
@@ -254,6 +289,20 @@ def _compare(handoff: Handoff, sent: Payload, recv: Payload, threshold: float, *
         if na != nb:
             add("number_changed", ERROR, f'"{a}" -> "{b}"',
                 sent=a, received=b, sent_numbers=na, received_numbers=nb)
+
+    if "qualifiers" in opts.checks:
+        for i, j in pairs:
+            a, b = sent.instructions[i], recv.instructions[j]
+            # A flip is already an error for this pair, and usually takes the marker with it.
+            gone = [] if is_negated(a) != is_negated(b) else \
+                dropped_qualifiers(a, b, opts.qualifiers)
+            if gone:
+                is_carried = inside and carried.instruction(sent_skel[i], threshold)
+                severity = ERROR if is_carried or not inside else WARNING
+                extra = {"carried": is_carried} if inside else {}
+                add("qualifier_dropped", severity,
+                    f'"{a}" -> "{b}" (lost: {", ".join(gone)})',
+                    sent=a, received=b, qualifiers=gone, **extra)
 
     if not inside:
         for j in added:

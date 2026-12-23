@@ -63,3 +63,60 @@ def skeleton(s: str) -> str:
     s = _NUMBER_RE.sub("#", normalize(s))
     s = _NEGATION_RE.sub(" ", s)
     return " ".join(s.split())
+
+
+# --- Qualifiers (opt-in check "qualifiers") -----------------------------------
+
+# Scope and caution markers, grouped by meaning: "unconfirmed" -> "not confirmed" keeps
+# the qualifier, so only losing the whole group counts. Matched as whole words in
+# normalized text. Users extend this with `qualifiers=` / --qualifier.
+# ponytail: a word list, so a marker phrased in other words is not seen.
+QUALIFIERS: dict[str, tuple[str, ...]] = {
+    "only": ("only", "solely", "exclusively", "nobody else", "no one else"),
+    "confidential": ("confidential", "confidentially", "confidence", "internal", "internally",
+                     "private", "privately", "secret", "sensitive", "restricted",
+                     "off the record", "need-to-know"),
+    "unconfirmed": ("unconfirmed", "not confirmed", "not been confirmed", "unverified",
+                    "not verified", "not been verified", "uncertain", "not certain",
+                    "not decided", "undecided", "tentative", "tentatively", "preliminary",
+                    "provisional", "may", "might", "possibly", "perhaps", "probably", "likely",
+                    "suspected", "suspects", "alleged", "allegedly", "appears", "seems"),
+    "approximate": ("approximately", "approx", "about", "around", "roughly", "estimated",
+                    "estimate", "nearly", "almost"),
+    "except": ("except", "excluding", "exception", "unless", "other than", "apart from"),
+}
+_BINDING_RE = re.compile(r"\b(?:must|shall|required|mandatory)\b")
+_SOFT_RE = re.compile(r"\b(?:should|may|could|ideally|optional|optionally|advisory|"
+                      r"acceptable|preferably|recommended|suggested)\b")
+
+
+def _phrase_re(phrases: tuple[str, ...]) -> re.Pattern[str]:
+    # Longest first; lookarounds instead of \b so a custom marker may end in punctuation.
+    ordered = sorted(phrases, key=len, reverse=True)
+    return re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, ordered)) + r")(?!\w)")
+
+
+_QUALIFIER_RES = {group: _phrase_re(p) for group, p in QUALIFIERS.items()}
+
+
+def dropped_qualifiers(a: str, b: str, extra: tuple[str, ...] = ()) -> list[str]:
+    """The words in `a` that limited it and have no counterpart in `b`.
+
+    One entry per group of QUALIFIERS (its first marker in `a`), then one per `extra`
+    marker, then "must" and the like when `b` replaced it with something weaker.
+    """
+    a, b = normalize(a), normalize(b)
+    found = []
+    for pattern in _QUALIFIER_RES.values():
+        hit = pattern.search(a)
+        if hit and not pattern.search(b):
+            found.append(hit.group())
+    for marker in dict.fromkeys(normalize(m) for m in extra):
+        pattern = _phrase_re((marker,))
+        if marker and marker not in found and pattern.search(a) and not pattern.search(b):
+            found.append(marker)
+    # "You must cite" -> "Cite" is still an order, so only an added softener counts.
+    binding = _BINDING_RE.search(a)
+    if binding and not _BINDING_RE.search(b) and _SOFT_RE.search(b) and not _SOFT_RE.search(a):
+        found.append(binding.group())
+    return found

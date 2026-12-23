@@ -258,7 +258,7 @@ class GoldenTest(unittest.TestCase):
     def test_example_covers_every_kind_and_a_clean_handoff(self):
         trace = load_trace(EXAMPLE_TRACE)
         wire = [f for f in check_trace(trace) if f.where == "wire"]
-        self.assertEqual(sorted(f.kind for f in wire), sorted(KINDS))
+        self.assertEqual(sorted(f.kind for f in wire), sorted(KINDS[:10]))  # the rest are opt-in
         self.assertIn("h4", {h.id for h in trace.handoffs})
         self.assertNotIn("h4", {f.handoff_id for f in wire})
 

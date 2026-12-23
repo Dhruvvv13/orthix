@@ -8,7 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from orthix import __version__
-from orthix.check import _RANK, KINDS, check_handoff, check_trace
+from orthix.check import _RANK, CHECKS, KINDS, check_handoff, check_trace
 from orthix.lineage import (
     AGENT, CHANGED, FLIPPED, INSTRUCTION, LOST, RENUMBERED, ROOT, Fact, lineage,
 )
@@ -32,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
         return _compaction(argv[1:])
     parser = _parser()
     args = parser.parse_args(argv)
+    _check_opts(parser, args)
     traces = _load_all(parser, args)
     if isinstance(traces, int):
         return traces
@@ -47,7 +48,8 @@ def _report(traces: list[Trace], args: argparse.Namespace, *, blame: bool = Fals
     failed = False
     for n, trace in enumerate(traces):
         findings = [f for f in check_trace(trace, threshold=args.threshold,
-                                           agents=not args.wire_only)
+                                           agents=not args.wire_only, check=args.check,
+                                           qualifiers=args.qualifier)
                     if f.kind not in ignored]
         failed |= any(_RANK[f.severity] >= fail_rank for f in findings)
         if blame:
@@ -167,6 +169,7 @@ def _text_options(parser: argparse.ArgumentParser) -> None:
 def _load_texts(parser: argparse.ArgumentParser, args: argparse.Namespace,
                 paths: list[str]) -> list[Payload] | int:
     """Every text file, read and parsed before anything is checked. An int is the exit code."""
+    _check_opts(parser, args)
     if not 0 < args.threshold <= 1:
         parser.error(f"argument --threshold: must be in (0, 1], got {args.threshold}")
     if paths.count("-") > 1:
@@ -189,6 +192,23 @@ def _gate(parser: argparse.ArgumentParser) -> None:
                         help="lowest severity that makes the exit code 1 (default: error)")
     parser.add_argument("--ignore", action="append", default=[], choices=KINDS, metavar="KIND",
                         help="drop findings of this kind; repeatable. Kinds: " + ", ".join(KINDS))
+    _checks(parser)
+
+
+def _checks(parser: argparse.ArgumentParser) -> None:
+    """The opt-in checks."""
+    parser.add_argument("--check", action="append", default=[], choices=CHECKS, metavar="CHECK",
+                        help="turn on an opt-in check; repeatable. Checks: " + ", ".join(CHECKS))
+    parser.add_argument("--qualifier", action="append", default=[], metavar="WORD",
+                        help="also treat WORD as a qualifier that must survive; repeatable, "
+                             "needs --check qualifiers")
+
+
+def _check_opts(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.qualifier and "qualifiers" not in args.check:
+        parser.error("argument --qualifier: needs --check qualifiers")
+    if not all(q.strip() for q in args.qualifier):
+        parser.error("argument --qualifier: must not be empty")
 
 
 def _common(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
