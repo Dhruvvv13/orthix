@@ -6,7 +6,7 @@ Pure functions only: nothing here reads files or prints.
 
 import json
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 
 from orthix.extract import dropped_qualifiers, is_negated, numbers, skeleton
@@ -54,16 +54,29 @@ def _score(a: str, b: str) -> float:
 
 
 def _match(
-    sent: list[str], received: list[str], threshold: float, scores: dict[tuple[int, int], float]
+    sent: list[str], received: list[str], threshold: float, scores: dict[tuple[int, int], float],
+    texts: tuple[tuple[str, ...], tuple[str, ...]] | None = None,
 ) -> tuple[list[tuple[int, int]], list[int], list[int]]:
     """Pair sent with received instructions one-to-one (ARCHITECTURE 4.2).
 
     Returns (pairs, lost sent indexes, added received indexes), each sorted.
     Every full ratio computed is stored in `scores`, so callers can reuse it.
+    `texts`, the original instructions, makes identical ones pair first. Without it, two
+    instructions with one skeleton ("Retry 3 times", "Retry 5 times") pair in order, so
+    swapping their places reads as two changes. ponytail: only `guard(repair=True)` passes
+    it, because doing it everywhere changes reports that v3 promised to keep.
     """
     pairs: list[tuple[int, int]] = []
     free_sent = list(range(len(sent)))
     free_recv = list(range(len(received)))
+
+    if texts:
+        for i in list(free_sent):
+            j = next((j for j in free_recv if texts[0][i] == texts[1][j]), None)
+            if j is not None:
+                pairs.append((i, j))
+                free_sent.remove(i)
+                free_recv.remove(j)
 
     # 1. Exact skeletons pair first: score 1.0, no difflib call.
     for i in list(free_sent):
@@ -190,7 +203,8 @@ def check_text(sent: str, received: str, *, threshold: float = 0.8, check: Itera
 def guard(before: Payload | dict | str, after: Payload | dict | str, *, agent: str | None = None,
           carry: Carry = Carry(), fail_on: str = ERROR, threshold: float = 0.8,
           handoff_id: str = "guard", check: Iterable[str] = (),
-          qualifiers: Iterable[str] = ()) -> list[Finding]:
+          qualifiers: Iterable[str] = (),
+          repair: bool = False) -> list[Finding] | tuple[Payload, list[Finding]]:
     """Check one step at run time, before the next agent acts on it.
 
     On the wire: `guard(sent, received)`. Inside an agent: `guard(what_it_received,
@@ -198,6 +212,11 @@ def guard(before: Payload | dict | str, after: Payload | dict | str, *, agent: s
     in the trace format ({"instructions": [...], "values": {...}, "tasks": [...]}),
     validated like a trace (TraceError), or plain-text messages (orthix.text). Raises HandoffRejected if any finding is at or
     above `fail_on`; otherwise returns the findings below it.
+
+    With `repair=True`, facts listed in `carry` that `after` dropped or changed are first
+    put back exactly as `before` had them, and nothing else is touched. Returns (the
+    repaired Payload, every finding from before the repair), or raises HandoffRejected
+    with what the repair could not fix.
     """
     _check_threshold(threshold)
     opts = _Opts.of(check, qualifiers)
@@ -205,16 +224,41 @@ def guard(before: Payload | dict | str, after: Payload | dict | str, *, agent: s
         raise ValueError(f"fail_on must be one of error, warning, info, got {fail_on!r}")
     b, a = _coerce(before, "before"), _coerce(after, "after")
     handoff = Handoff(handoff_id, agent or "sender", "receiver", b, a)
-    if agent is None:
-        findings = _compare(handoff, b, a, threshold, opts=opts)
-    else:
-        carried = _Carried(tuple(skeleton(c) for c in carry.instructions),
-                           frozenset(carry.values))
-        findings = _compare(handoff, b, a, threshold, agent=agent, parent_id=None,
-                            carried=carried, opts=opts)
-    if any(_RANK[f.severity] >= _RANK[fail_on] for f in findings):
-        raise HandoffRejected(findings)
-    return findings
+    carried = _Carried(tuple(skeleton(c) for c in carry.instructions), frozenset(carry.values))
+    if repair and not (carry.instructions or carry.values):
+        raise ValueError("repair=True needs a carry list: only carried facts are restored")
+
+    def check_step(after: Payload) -> list[Finding]:
+        return _compare(handoff, b, after, threshold, agent=agent, carried=carried, opts=opts,
+                        identical_first=repair)
+
+    findings = check_step(a)
+    fixed = _repair(b, a, threshold, carried, opts) if repair else a
+    left = check_step(fixed) if repair else findings
+    if any(_RANK[f.severity] >= _RANK[fail_on] for f in left):
+        raise HandoffRejected(left)
+    return (fixed, findings) if repair else findings
+
+
+def _repair(before: Payload, after: Payload, threshold: float, carried: "_Carried",
+            opts: _Opts) -> Payload:
+    """`after` with every carried fact of `before` put back, word for word."""
+    skel = [skeleton(s) for s in before.instructions]
+    pairs, lost, _ = _match(skel, [skeleton(s) for s in after.instructions], threshold, {},
+                            (before.instructions, after.instructions))
+    instructions, values = list(after.instructions), dict(after.values)
+    for i, j in pairs:
+        old, new = before.instructions[i], instructions[j]
+        # A harmless rewording stays; only a pair the rules object to is replaced.
+        if carried.instruction(skel[i], threshold) and _compare(
+                Handoff("repair", "", ""), Payload((old,)), Payload((new,)), threshold, opts=opts):
+            instructions[j] = old
+    instructions += [before.instructions[i] for i in lost
+                     if carried.instruction(skel[i], threshold)]
+    for key, value in before.values.items():
+        if key in carried.values and not (key in values and _same(value, values[key])):
+            values[key] = value
+    return replace(after, instructions=tuple(instructions), values=values)
 
 
 class _Carried:
@@ -229,7 +273,8 @@ class _Carried:
 
 def _compare(handoff: Handoff, sent: Payload, recv: Payload, threshold: float, *,
              agent: str | None = None, parent_id: str | None = None,
-             carried: _Carried = _Carried(), opts: _Opts = _Opts()) -> list[Finding]:
+             carried: _Carried = _Carried(), opts: _Opts = _Opts(),
+             identical_first: bool = False) -> list[Finding]:
     """The rules for one comparison: the wire (`agent` is None), or inside `agent`, where
     `sent` is what it received at `parent_id` and `recv` is what it passed on.
 
@@ -260,7 +305,9 @@ def _compare(handoff: Handoff, sent: Payload, recv: Payload, threshold: float, *
     sent_skel = [skeleton(s) for s in sent.instructions]
     recv_skel = [skeleton(s) for s in recv.instructions]
     scores: dict[tuple[int, int], float] = {}
-    pairs, lost, added = _match(sent_skel, recv_skel, threshold, scores)
+    pairs, lost, added = _match(
+        sent_skel, recv_skel, threshold, scores,
+        (sent.instructions, recv.instructions) if identical_first else None)
 
     for i in lost:
         text = sent.instructions[i]
