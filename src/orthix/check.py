@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 
-from orthix.extract import dropped_qualifiers, is_negated, numbers, skeleton
+from orthix.extract import changed_terms, dropped_qualifiers, is_negated, numbers, skeleton
 from orthix.model import (
     ERROR, INFO, WARNING, Carry, Finding, Handoff, Payload, Trace, Value, _payload,
 )
@@ -20,11 +20,11 @@ KINDS = (
     "lost_instruction", "polarity_flip", "number_changed", "added_instruction",
     "missing_value", "changed_value", "added_value",
     "missing_task", "status_changed", "unsupported_done",
-    "qualifier_dropped", "untrusted_instruction",
+    "qualifier_dropped", "changed_terms", "untrusted_instruction",
 )
 
 # Opt-in checks: off by default, so an unchanged trace keeps its report and exit code.
-CHECKS = ("qualifiers",)
+CHECKS = ("qualifiers", "terms")
 
 
 @dataclass(frozen=True)
@@ -63,8 +63,9 @@ def _match(
     Every full ratio computed is stored in `scores`, so callers can reuse it.
     `texts`, the original instructions, makes identical ones pair first. Without it, two
     instructions with one skeleton ("Retry 3 times", "Retry 5 times") pair in order, so
-    swapping their places reads as two changes. ponytail: only `guard(repair=True)` passes
-    it, because doing it everywhere changes reports that v3 promised to keep.
+    swapping their places reads as two changes. ponytail: passed only for repair and when an
+    opt-in check is on, because v3 promised to keep the default report; make it the default
+    in a release that may change reports.
     """
     pairs: list[tuple[int, int]] = []
     free_sent = list(range(len(sent)))
@@ -314,7 +315,7 @@ def _compare(handoff: Handoff, sent: Payload, recv: Payload, threshold: float, *
     scores: dict[tuple[int, int], float] = {}
     pairs, lost, added = _match(
         sent_skel, recv_skel, threshold, scores,
-        (sent.instructions, recv.instructions) if identical_first else None)
+        (sent.instructions, recv.instructions) if identical_first or opts.checks else None)
 
     for i in lost:
         text = sent.instructions[i]
@@ -357,6 +358,15 @@ def _compare(handoff: Handoff, sent: Payload, recv: Payload, threshold: float, *
                 add("qualifier_dropped", severity,
                     f'"{a}" -> "{b}" (lost: {", ".join(gone)})',
                     sent=a, received=b, qualifiers=gone, **extra)
+
+    if "terms" in opts.checks:
+        for i, j in pairs:
+            a, b = sent.instructions[i], recv.instructions[j]
+            swap = changed_terms(a, b)
+            if swap:
+                add("changed_terms", ERROR,
+                    f'"{a}" -> "{b}" ({", ".join(swap[0])} -> {", ".join(swap[1])})',
+                    sent=a, received=b, sent_terms=swap[0], received_terms=swap[1])
 
     if inside and sources:
         for i, j in pairs:

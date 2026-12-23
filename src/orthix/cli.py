@@ -13,7 +13,8 @@ from pathlib import Path
 from orthix import __version__
 from orthix.check import _RANK, _UNTRUSTED, CHECKS, KINDS, check_handoff, check_trace
 from orthix.lineage import (
-    AGENT, CHANGED, FLIPPED, INSTRUCTION, LOST, RENUMBERED, ROOT, Fact, lineage,
+    AGENT, CHANGED, FLIPPED, INSTRUCTION, LOST, RENUMBERED, ROOT, SWAPPED, UNQUALIFIED, Fact,
+    lineage,
 )
 from orthix.model import (
     ERROR, INFO, WARNING, Carry, Finding, Handoff, Payload, Trace, TraceError, _parse_bytes,
@@ -74,7 +75,9 @@ def _blame(argv: list[str]) -> int:
         description="Follow every instruction and value through the chain, and show where "
                     "each one was first lost or changed. Always exits 0 unless input is bad.",
     ))
+    _checks(parser)
     args = parser.parse_args(argv)
+    _check_opts(parser, args)
     traces = _load_all(parser, args)
     if isinstance(traces, int):
         return traces
@@ -87,7 +90,8 @@ def _blame(argv: list[str]) -> int:
 
 
 def _print_blame(trace: Trace, args: argparse.Namespace) -> None:
-    facts = lineage(trace, threshold=args.threshold, agents=not args.wire_only)
+    facts = lineage(trace, threshold=args.threshold, agents=not args.wire_only,
+                    check=args.check, qualifiers=args.qualifier)
     if args.json:
         print(json.dumps({"version": 1, "run_id": trace.run_id,
                           "facts": [_fact_dict(f) for f in facts]}, separators=(",", ":")))
@@ -416,7 +420,8 @@ def render_blame(trace: Trace, facts: list[Fact]) -> str:
             f"{changed} changed or lost | {added} added after the start")
     shown = [f for f in facts if f.events or f.where != ROOT or f.source in _UNTRUSTED]
     width = max((len(place(e.handoff_id, e.where)) for f in shown for e in f.events), default=0)
-    verbs = {LOST: "lost", FLIPPED: "flipped", RENUMBERED: "numbers changed", CHANGED: "changed"}
+    verbs = {LOST: "lost", FLIPPED: "flipped", RENUMBERED: "numbers changed", CHANGED: "changed",
+             UNQUALIFIED: "lost a qualifier", SWAPPED: "words swapped"}
     lines = [head]
     for f in shown:
         lines += ["", f"{_fact(f.kind, f.key, f.value)}  {origin(f)}"

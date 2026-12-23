@@ -4,6 +4,7 @@ This module imports nothing from orthix, so it can be tested in isolation.
 """
 
 import re
+from collections import Counter
 from decimal import Decimal
 
 _QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
@@ -120,3 +121,58 @@ def dropped_qualifiers(a: str, b: str, extra: tuple[str, ...] = ()) -> list[str]
     if binding and not _BINDING_RE.search(b) and _SOFT_RE.search(b) and not _SOFT_RE.search(a):
         found.append(binding.group())
     return found
+
+
+# --- Content words (opt-in check "terms") --------------------------------------
+
+# Words that carry grammar, not subject. Negations and numbers are gone already (skeleton).
+_FUNCTION_WORDS = frozenset("""
+a an the this that these those it its they them their he she his her we us our you your i me my
+is are was were be been being am do does did have has had having will would shall should can could
+may might must and or but if then than so as at by for from in into of off on onto out over to up
+with within under above below between through during per via about around until while when where
+which who whom whose what how all any each every some such own same please also just very more most
+less least much many only there here ensure make sure be
+""".split())
+_WORD_RE = re.compile(r"[^\W_]+(?:['.@_-][^\W_]+)*")
+_SUFFIXES = ("ing", "ed", "es", "s", "ly")
+
+
+def _stem(word: str) -> str:
+    """Crude on purpose: enough to equate flight/flights, delete/deleting, summarise/summarize.
+    ponytail: irregular forms (send/sent) stay different; use a real stemmer if they matter."""
+    word = word.removesuffix("'s")
+    word = re.sub(r"is(?=e|ing|ation)", "iz", word)
+    for suffix in _SUFFIXES:
+        if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+            word = word[:-len(suffix)]
+            break
+    if len(word) > 3 and word[-1] == word[-2]:  # running -> runn -> run
+        word = word[:-1]
+    return word.removesuffix("e")
+
+
+def changed_terms(a: str, b: str) -> tuple[list[str], list[str]] | None:
+    """(words only in `a`, words only in `b`) when content words were swapped, else None.
+
+    Both sides must have one: a word only added ("please") or only left out is not a swap.
+    """
+    # "US" and "IT" are names, not the pronouns "us" and "it".
+    names = {w.lower() for s in (a, b) if not s.isupper() for w in _WORD_RE.findall(s)
+             if len(w) > 1 and w.isupper()}
+    words_a, words_b = ([w for w in _WORD_RE.findall(skeleton(s))
+                         if w in names or w not in _FUNCTION_WORDS] for s in (a, b))
+
+    def extra(words: list[str], other: list[str]) -> list[str]:
+        """Words used more often than in `other`, so a swap of a repeated word shows too."""
+        left = Counter(map(_stem, other))
+        found = []
+        for w in words:
+            if left[_stem(w)]:
+                left[_stem(w)] -= 1
+            else:
+                found.append(w)
+        return found
+
+    gone, new = extra(words_a, words_b), extra(words_b, words_a)
+    return (gone, new) if gone and new else None

@@ -11,6 +11,12 @@ orthix follows semantic versioning. Before 1.0, a minor release may change behav
 - **Framework integrations** (`orthix.integrations`, no new dependency). `ClaudeHooks` for the Claude Agent SDK and `orthix hook --rules FILE` for Claude Code deny a subagent brief that lost a rule, tell the lead agent which one, and record briefs and results. `openai_filter` records what an OpenAI Agents SDK handoff filter dropped, and can stop the run.
 - `Recorder.resume(path)`, and `Recorder.handoff(parent=False)` to start a new chain.
 - **Trust labels (trace version 3).** A payload may name its `source` (`user`, `agent`, `tool`, or `web`). An instruction that arrived in `tool` or `web` content and that an agent passes on is reported as `untrusted_instruction`, a warning. `guard` does the same at run time. A payload may also be `{"text": "...", "source": "web"}`. Traces without `source` behave as before.
+- **Swapped-word check (opt-in).** `--check terms` and `check=["terms"]` report `changed_terms` when a matched instruction had a word replaced ("sales team" -> "legal team"), which was silent before. It compares words, not meaning, so a synonym is reported too. See [EVALUATION.md](EVALUATION.md) for where it works and where it doesn't.
+- `orthix blame` and `lineage()` accept the same checks.
+- **EVALUATION.md** (`bench/evaluate.py`): orthix on four third-party datasets.
+
+### Known issue
+- Two instructions that differ only in a number ("Retry 3 times", "Retry 5 times") are paired by position, so swapping their order is reported as two `number_changed`. With an opt-in check on, identical instructions pair first and this doesn't happen. The default is unchanged so that existing traces keep their reports.
 
 ## 0.3.0 (2026-12-17)
 

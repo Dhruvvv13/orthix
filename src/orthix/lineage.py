@@ -8,22 +8,24 @@ change here is also a finding there, at the same place (tested).
 Pure functions only: nothing here reads files or prints.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
-from orthix.check import _Carried, _match, _same, _check_threshold
-from orthix.extract import is_negated, numbers, skeleton
+from orthix.check import _Carried, _Opts, _match, _same, _check_threshold
+from orthix.extract import changed_terms, dropped_qualifiers, is_negated, numbers, skeleton
 from orthix.model import SOURCES, Handoff, Payload, Trace, Value
 
 INSTRUCTION, VALUE = "instruction", "value"
 ROOT, WIRE, AGENT = "root", "wire", "agent"  # where a fact entered or an event happened
 LOST, FLIPPED, RENUMBERED, CHANGED = "lost", "flipped", "renumbered", "changed"
+UNQUALIFIED, SWAPPED = "unqualified", "swapped"  # with check="qualifiers" and "terms"
 
 
 @dataclass(frozen=True)
 class Event:
     handoff_id: str  # for AGENT: the handoff the agent sent; its parent is where it received
     where: str  # WIRE | AGENT
-    change: str  # LOST | FLIPPED | RENUMBERED (instructions) | CHANGED (values)
+    change: str  # LOST | FLIPPED | RENUMBERED | UNQUALIFIED | SWAPPED (instructions) | CHANGED (values)
     before: Value
     after: Value | None  # None when lost
 
@@ -50,15 +52,17 @@ def _least_trusted(a: str | None, b: str | None) -> str | None:
     return max((s for s in (a, b) if s), key=SOURCES.index, default=None)
 
 
-def lineage(trace: Trace, *, threshold: float = 0.8, agents: bool = True) -> list[Fact]:
+def lineage(trace: Trace, *, threshold: float = 0.8, agents: bool = True,
+            check: Iterable[str] = (), qualifiers: Iterable[str] = ()) -> list[Fact]:
     """Every fact in the trace, in order of first appearance, with its events in order.
 
     With `agents=False`, every handoff is checked on its own, as `check_trace` does.
+    `check` and `qualifiers` are those of `check_trace`.
     """
-    return _follow(trace, threshold, agents)[0]
+    return _follow(trace, threshold, agents, _Opts.of(check, qualifiers))[0]
 
 
-def _follow(trace: Trace, threshold: float, agents: bool
+def _follow(trace: Trace, threshold: float, agents: bool, opts: _Opts = _Opts()
             ) -> tuple[list[Fact], dict[str, dict[int, str]]]:
     """The facts, and for each handoff the instructions its agent received (by index in the
     parent's `received`) that came from a named source."""
@@ -83,7 +87,9 @@ def _follow(trace: Trace, threshold: float, agents: bool
         instr_facts, value_facts = state
         b_skel = [skeleton(s) for s in before.instructions]
         a_skel = [skeleton(s) for s in after.instructions]
-        pairs, lost, _ = _match(b_skel, a_skel, threshold, {})
+        pairs, lost, _ = _match(
+            b_skel, a_skel, threshold, {},
+            (before.instructions, after.instructions) if opts.checks else None)
         next_instr: list[Fact | None] = [None] * len(after.instructions)
 
         for i in lost:
@@ -92,8 +98,12 @@ def _follow(trace: Trace, threshold: float, agents: bool
             a, b = before.instructions[i], after.instructions[j]
             if is_negated(a) != is_negated(b):
                 instr_facts[i].events.append(Event(h.id, where, FLIPPED, a, b))
+            elif "qualifiers" in opts.checks and dropped_qualifiers(a, b, opts.qualifiers):
+                instr_facts[i].events.append(Event(h.id, where, UNQUALIFIED, a, b))
             if numbers(a) != numbers(b):
                 instr_facts[i].events.append(Event(h.id, where, RENUMBERED, a, b))
+            if "terms" in opts.checks and changed_terms(a, b):
+                instr_facts[i].events.append(Event(h.id, where, SWAPPED, a, b))
             next_instr[j] = instr_facts[i]
         for j, text in enumerate(after.instructions):
             if next_instr[j] is None:

@@ -45,7 +45,8 @@ def outcome(label: str, kinds: set[str]) -> str:
     return "flagged" if kinds else "missed"
 
 
-def run_pairs(pairs: list[dict], threshold: float, rng: random.Random) -> list[tuple]:
+def run_pairs(pairs: list[dict], threshold: float, rng: random.Random,
+              check: tuple[str, ...] = ()) -> list[tuple]:
     """(pair, outcome, kinds) for each pair, embedded among 3 unchanged distractors."""
     originals = sorted({p["sent"] for p in pairs})
     results = []
@@ -55,7 +56,7 @@ def run_pairs(pairs: list[dict], threshold: float, rng: random.Random) -> list[t
         received = distractors + [p["received"]]
         rng.shuffle(received)  # order must not matter
         found = check_handoff(Handoff("h", "a", "b", Payload(tuple(sent)),
-                                      Payload(tuple(received))), threshold=threshold)
+                                      Payload(tuple(received))), threshold=threshold, check=check)
         kinds = {f.kind for f in found}
         results.append((p, outcome(p["label"], kinds), kinds))
     return results
@@ -167,7 +168,7 @@ def render() -> str:
         "The last column is the risk of a *low* threshold: a `different` instruction that "
         "looks similar (\"Email the customer\" -> \"Email the manager\") gets paired with "
         "the original, and since only negation and numbers are compared within a pair, "
-        "the change is then silent.",
+        "the change is then silent. The opt-in `--check terms` compares the other words too.",
         "",
         "| Method | False alarms on harmless rewording | Harmful: right kind | "
         "Harmful: any finding | `different`: loss reported |",
@@ -198,6 +199,22 @@ def render() -> str:
                      f"{pct(h['exact'], harmful_n)} | "
                      f"{pct(h['exact'] + h['flagged'], harmful_n)} | "
                      f"{pct(d['exact'], labels['different'])} |")
+
+    terms = {}
+    for t in (THRESHOLDS[0], DEFAULT):
+        res = run_pairs(pairs, t, random.Random(SEED), ("terms",))
+        c = Counter(o for _, o, _ in res)
+        h = Counter(o for p, o, _ in res if p["label"] in ("flip", "number"))
+        found = sum(bool(k) for p, _, k in res if p["label"] == "different")
+        terms[t] = {"false": pct(c["false alarm"], labels["same"]),
+                    "diff": pct(found, labels["different"]), "false_n": c["false alarm"],
+                    "missed": [p for p, _, k in res if p["label"] == "different" and not k]}
+        lines.append(f"| orthix, threshold {t}, `--check terms` | {terms[t]['false']} | "
+                     f"{pct(h['exact'], harmful_n)} | "
+                     f"{pct(h['exact'] + h['flagged'], harmful_n)} | "
+                     f"{terms[t]['diff']}, as a loss or `changed_terms` |")
+    base_false = sum(o == "false alarm" for _, o, _ in by_threshold[DEFAULT])
+    rise = 100 * (terms[DEFAULT]["false_n"] - base_false) / labels["same"]
 
     res = by_threshold[DEFAULT]
     lines += ["", f"By label, at the default threshold {DEFAULT}:", "",
@@ -261,6 +278,18 @@ def render() -> str:
         "two instructions are paired, only negation and numbers are compared, so "
         "\"Notify the sales team\" -> \"Notify the legal team\" raises nothing. A false "
         "alarm costs a reviewer a minute; a silent miss costs the run.",
+        f"- **`--check terms` closes most of that gap here.** At {DEFAULT}, `different` pairs "
+        f"reported go from {stats[DEFAULT]['diff']} to {terms[DEFAULT]['diff']}, and false "
+        f"alarms rise by {rise:.0f} points (the limit set before building it was 10). At "
+        f"{THRESHOLDS[0]} with the check, {terms[THRESHOLDS[0]]['diff']} are reported with "
+        f"{terms[THRESHOLDS[0]]['false']} false alarms, better on both than the default "
+        "without it. It has no idea of meaning, so a synonym (\"Check\" -> \"Verify\") is a "
+        "false alarm. It was built with this corpus in view, so trust the third-party "
+        "numbers in [EVALUATION.md](EVALUATION.md) more: on long paraphrased sentences it "
+        "does much worse, which is why it is opt-in.",
+        "- **Still silent with the check:** " + "; ".join(
+            f"\"{p['sent']}\" -> \"{p['received']}\"" for p in terms[THRESHOLDS[0]]["missed"])
+        + f" (at {THRESHOLDS[0]}): the same words in another order.",
         f"- **The default stays {DEFAULT}.** It catches every flip and number change and is "
         "the lowest tested value that still reports some substitutions. Moving it on a set "
         "this small, written by the author, would be tuning to the test.",
