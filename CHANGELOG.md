@@ -2,7 +2,7 @@
 
 orthix follows semantic versioning. Before 1.0, a minor release may change behavior; every such change is listed here.
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2026-12-23)
 
 New checks are opt-in. Apart from the fix below, version 1 and 2 traces give the output of 0.2.0.
 
