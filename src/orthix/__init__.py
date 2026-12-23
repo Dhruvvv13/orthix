@@ -1,6 +1,6 @@
 """orthix: check multi-agent handoffs for lost instructions, changed numbers, and unsupported claims."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from orthix.check import HandoffRejected, check_handoff, check_text, check_trace, guard
 from orthix.lineage import Event, Fact, lineage

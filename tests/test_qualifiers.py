@@ -35,6 +35,9 @@ class LexiconTest(unittest.TestCase):
         self.assertEqual(dropped_qualifiers("You must cite sources", "Cite sources"), [])
         self.assertEqual(dropped_qualifiers("You must cite sources", "You should cite sources"),
                          ["must"])
+        # It was soft already, so nothing was weakened.
+        self.assertEqual(dropped_qualifiers("You must cite, ideally books", "Ideally cite books"),
+                         [])
 
     def test_extra_markers(self):
         self.assertEqual(dropped_qualifiers("Embargoed: launch notes", "Launch notes", ("Embargoed",)),

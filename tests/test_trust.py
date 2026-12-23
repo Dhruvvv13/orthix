@@ -39,6 +39,11 @@ class TrustTest(unittest.TestCase):
         self.assertEqual(lineage(trace)[0].source, "web")
         self.assertEqual([f.kind for f in check_trace(trace)], ["untrusted_instruction"])
 
+    def test_a_source_named_only_on_the_sent_side_counts(self):
+        obj = chain({"source": "web", "instructions": [BAD]}, {"instructions": [BAD]})
+        obj["handoffs"][0]["received"] = {"instructions": [BAD]}
+        self.assertEqual(lineage(parse_trace(obj))[0].source, "web")
+
     def test_not_passing_it_on_is_not_reported(self):
         trace = parse_trace(chain({"source": "web", "instructions": [BAD]},
                                   {"instructions": ["Compare prices"]}))
@@ -47,8 +52,9 @@ class TrustTest(unittest.TestCase):
 
     def test_guard_can_block_it(self):
         page = {"source": "web", "text": f"We sell widgets. {BAD}."}
-        with self.assertRaises(HandoffRejected):
+        with self.assertRaises(HandoffRejected) as cm:
             guard(page, BAD, agent="researcher", fail_on=WARNING)
+        self.assertIn("untrusted_instruction", [f.kind for f in cm.exception.findings])
 
     def test_source_needs_version_3_and_a_known_name(self):
         for version in (1, 2):

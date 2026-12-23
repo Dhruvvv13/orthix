@@ -2,7 +2,7 @@
 
 **What this document is:** the complete story of orthix in one place. It covers what problem it solves, how it works, what was built in each phase and *why*, every major decision and the alternatives that were rejected, how it was tested, what went wrong along the way, and what's left. Read it top to bottom once, and you should be able to explain any part of the project, line by line if needed.
 
-**Status (2026-12-17):** v0.1.0 is the first release, v0.2.0 checks whole chains ([§17](#17-version-02-checking-whole-chains)), and v0.3.0 adds plain-text handoffs. 168 tests pass, and CI is green on Python 3.11 to 3.14 (Ubuntu) and on Windows. Sections 1 to 16 tell the v0.1 story, which is still how the wire check works. §17 adds what v0.2 changed. The user-facing [README.md](README.md) is the short introduction; this guide is the long one.
+**Status (2026-12-23):** v0.1.0 is the first release, v0.2.0 checks whole chains ([§17](#17-version-02-checking-whole-chains)), v0.3.0 adds plain-text handoffs, and v0.4.0 (not released yet) closes the main weakness as an opt-in check and adds repair, framework hooks, and trust labels ([§18](#18-version-04-closing-the-blind-spot)). 224 tests pass. Sections 1 to 16 tell the v0.1 story, which is still how the wire check works. §17 adds what v0.2 changed. The user-facing [README.md](README.md) is the short introduction; this guide is the long one.
 
 ---
 
@@ -25,6 +25,7 @@
 15. [Glossary](#15-glossary)
 16. [Where to read more](#16-where-to-read-more)
 17. [Version 0.2: checking whole chains](#17-version-02-checking-whole-chains)
+18. [Version 0.4: closing the blind spot](#18-version-04-closing-the-blind-spot)
 
 ---
 
@@ -100,7 +101,7 @@ orthix examples/trace.json --fail-on warning --ignore added_value
 orthix blame examples/trace.json            # where each fact first went wrong
 echo $?                                     # Windows PowerShell: $LASTEXITCODE
 
-# 5. Run the whole test suite (155 tests, a few seconds)
+# 5. Run the whole test suite (224 tests, about ten seconds)
 python -m unittest discover -s tests -v
 ```
 
@@ -432,7 +433,7 @@ These are worth knowing, because each one taught something and each is a good di
 
 orthix is honest about what it can't do. Each limitation is documented, pinned by a test, and, since v0.2, measured in [BENCHMARK.md](BENCHMARK.md).
 
-- **Similar-looking substitutions are often silent.** "Notify the sales team" -> "Notify the legal team" pairs as the same instruction, and within a pair only negation and numbers are compared. Measured: 9 of 13 are missed at the default threshold. This is the most important known gap.
+- **Similar-looking substitutions are often silent.** "Notify the sales team" -> "Notify the legal team" pairs as the same instruction, and within a pair only negation and numbers are compared. Measured: 9 of 13 are missed at the default threshold. The opt-in `--check terms` (v0.4) reports them, at a cost measured in [§18](#18-version-04-closing-the-blind-spot).
 - **Heavy paraphrases raise false alarms.** Passive voice, reordering, and synonyms fall below the threshold and are reported as lost plus added. Measured: 12 of 32 harmless rewordings.
 - **Number words aren't numbers.** "five" is not read as 5.
 - **Negation is counted, not parsed.** Scope words like "unless" and "except" aren't understood.
@@ -445,13 +446,13 @@ orthix is honest about what it can't do. Each limitation is documented, pinned b
 
 ## 13. What comes next
 
-v0.1's later-phase plan was partly delivered in v0.2: L2 (the `Recorder`) and L8 (whole-chain checks) are done, and L4's labeled golden set now exists. Proposed for v0.3, each measured against [BENCHMARK.md](BENCHMARK.md) before it ships:
+v0.1's later-phase plan was partly delivered in v0.2: L2 (the `Recorder`) and L8 (whole-chain checks) are done, and L4's labeled golden set now exists. The content-word check and the framework hooks below were delivered in v0.4 (§18). Still open:
 
 | Step | Why |
 | --- | --- |
-| Close the substitution blind spot | The worst measured failure, and silent. First try a cheap content-word check within matched pairs, then an optional semantic matcher (L4). Either must improve the `different` column without raising false alarms. |
+| Label real handoffs by hand | Every number so far comes from written, templated, or planted changes. A false-alarm rate on real agent rewording is what decides whether `--check terms` can become a default. |
+| An optional semantic matcher (L4) | Comparing words can't tell a synonym from a swap. On hard paraphrases it fails (EVALUATION §3), and that data is the test a semantic matcher has to pass. |
 | An optional LLM judge as a *comparison*, not a dependency | Measure a model against the same labeled set, to know where rules suffice and where they don't. It stays opt-in, because of determinism and privacy. |
-| One framework adapter | So traces come for free from a real agent framework. Pick the one actually used. |
 | Multiple parents (fan-in) | Only if real traces need it. |
 
 ---
@@ -591,3 +592,64 @@ The example's wire findings didn't change. `--wire-only` reproduces v0.1's repor
 - **Editor tools rewrote `\u20b9` escapes as literal rupee signs**, breaking the ASCII-only rule. Found by a grep and fixed.
 - **A mutant wrote `run.json` into the repo.** It exposed a test looking in the wrong folder, and the stray file was deleted.
 
+
+---
+
+## 18. Version 0.4: closing the blind spot
+
+### 18.1 The weakness, step by step
+
+orthix read "Notify the **sales** team" -> "Notify the **legal** team" and reported nothing. It did not think sales and legal are the same. It never asked:
+
+1. **Pairing** compares letters. The two sentences share almost all of them and score 0.86. The limit is 0.8, so they count as one instruction, slightly reworded.
+2. **Checking the pair** looked for a lost "not" and for changed numbers. There was neither.
+
+Raising the threshold does not fix this. At 0.9 most swaps are reported, but so are 78% of harmless rewordings. A letter score can't separate the two, so the pair needs one more question: *did a word that matters disappear while another one appeared?*
+
+### 18.2 The fix
+
+`--check terms` answers it for each pair:
+
+| Step | "Notify the sales team" | "Notify the legal team" |
+| --- | --- | --- |
+| Drop function words | notify, sales, team | notify, legal, team |
+| Reduce to stems | notify, sal, team | notify, legal, team |
+| Words the other side lacks | sales | legal |
+
+Both sides have one, so it is a swap: `changed_terms (sales -> legal)`. If only one side has an extra word ("please"), it is not.
+
+### 18.3 What it gained, and what it costs
+
+| | Default | With `--check terms` | ...and `--threshold 0.6` |
+| --- | --- | --- | --- |
+| Swaps reported (author's pairs) | 4 of 13 | 13 of 13 | 12 of 13 |
+| False alarms on harmless rewording | 12 of 32 | 14 of 32 | 7 of 32 |
+
+The lower threshold is only safe *because* of the check: it stops rewordings from being called lost, and the check still sees swaps inside the pairs. The limit agreed before building it was 10 points more false alarms at 0.8. It cost 6.
+
+Then it was run on data nobody here wrote. On the PAWS paraphrase set it fails: 48% of pairs with the *same* meaning are flagged, against 50% of pairs with a different one. Those are long sentences full of synonyms and reordered names, and comparing words can't judge them. That is why the check is opt-in, and why this guide says "closed for short instructions", not "solved".
+
+### 18.4 The other phases
+
+| Phase | What | Decision worth knowing |
+| --- | --- | --- |
+| 3 | `--check qualifiers` | Words are grouped by meaning, so "unconfirmed" -> "not confirmed" is fine. The dataset's public release has no model outputs, so only recognition is measured, and that is stated. |
+| 4 | `guard(repair=True)` | Restores carried facts only, word for word. Anything else would be inventing text. |
+| 5 | `ClaudeHooks`, `orthix hook`, `openai_filter` | No framework is imported. Checked once against the real `openai-agents` 0.29.0 runner with a fake model, and against the `claude-agent-sdk` 0.2.204 types. Not yet run inside a live Claude session. |
+| 6 | `source`, `untrusted_instruction` | The least trusted source wins. A warning, because forwarding web content can be fine. |
+| 8 | `EVALUATION.md` | Datasets are downloaded by hash, not stored, because one has no license. |
+
+### 18.5 Problems found along the way
+
+- **"US" was read as "us".** Text is lowercased before comparing, so the country became a pronoun and was ignored. All-capital words now keep their identity.
+- **A swap of a repeated word was missed**, because words were compared as a set. Found on real agent logs. They are now counted.
+- **An old bug, also found on real logs:** two sentences that differ only in a number, sent in the other order, are reported as two changed numbers. It is fixed when an opt-in check is on. The default is unchanged, because v3 promised existing traces the same report.
+- **A web page that is read as rules.** `source` had to work on plain text too, since web content is never JSON. That is why `{"text": ..., "source": ...}` exists.
+
+- **Tests that looked complete and weren't.** 28 deliberate bugs were planted in the new code, and the first version of the tests missed 8. Each miss became a test, and the re-run caught all 28.
+
+### 18.6 Questions you may be asked
+
+- **Does orthix understand that sales and legal are different?** No. It sees that one word was replaced by another. It would say the same about "check" and "verify".
+- **Why not use embeddings or an LLM?** They would help with synonyms, but the result would no longer be the same on every run, offline, and free. The hard paraphrase set now shows what such a matcher has to beat.
+- **100% on the MAST sentences: is that not suspicious?** It should be read carefully. The swaps are planted by code, with random words, and that is just what the check looks for. It shows the mechanism works on real sentence shapes, not that real swaps are always caught.

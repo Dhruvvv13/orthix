@@ -2,7 +2,9 @@
 
 orthix follows semantic versioning. Before 1.0, a minor release may change behavior; every such change is listed here.
 
-## Unreleased
+## 0.4.0 (unreleased)
+
+Everything new is opt-in: version 1 and 2 traces still give the output of 0.2.0.
 
 ### Added
 - **Compaction check.** `orthix compaction BEFORE AFTER [AFTER ...]` checks whether summaries of a context kept its instructions and values. `--carry FILE` lists what every summary must keep, and `--blame` shows which pass lost each fact.

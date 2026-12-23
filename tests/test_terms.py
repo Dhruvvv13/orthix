@@ -44,6 +44,13 @@ class CheckTest(unittest.TestCase):
         a, b = "Retry uploads 3 times", "Retry uploads 5 times"
         self.assertEqual(check_text(f"{a}\n{b}", f"{b}\n{a}", **T), [])
 
+    def test_blame_agrees_about_look_alikes(self):
+        a, b = "Retry uploads 3 times", "Retry uploads 5 times"
+        trace = parse_trace({"version": 1, "run_id": "r", "handoffs": [
+            {"id": "h1", "from": "a", "to": "b", "sent": {"instructions": [a, b]},
+             "received": {"instructions": [b, a]}}]})
+        self.assertEqual([f.events for f in lineage(trace, **T)], [[], []])
+
     def test_blame_names_the_step(self):
         p = [{"instructions": [f"Notify the {t} team"]} for t in ("sales", "legal")]
         obj = {"version": 1, "run_id": "r", "handoffs": [

@@ -122,6 +122,10 @@ A string `sent` or `received` is read by `orthix.text.parse_text` into the same 
 
 A string payload in a version 1 or 2 trace is an error: `handoffs[0].sent: a plain-text payload requires "version": 3`.
 
+### 1.4 `source` (version 3)
+
+A payload may have a `source`: `"user"`, `"agent"`, `"tool"`, or `"web"`, from most to least trusted. Any other value, `null` included, is an error. To give plain text a source, write `{"text": "...", "source": "web"}`. An object with `text` may hold only `text` and `source`. In a version 1 or 2 trace both fields are errors that name the version they need. In `orthix blame --json`, a fact has a `source` key only if one was named.
+
 ### In-memory model (`model.py`)
 
 ```

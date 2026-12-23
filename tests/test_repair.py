@@ -26,12 +26,27 @@ class RepairTest(unittest.TestCase):
         after = Payload(("Don't email the customer!",))
         fixed, _ = guard(Payload(RULES[:2]), after, agent="a", repair=True, carry=Carry(RULES[:1]))
         self.assertEqual(fixed, after)
+        fixed, _ = guard(Payload(RULES[:1], {"a": 1, "b": 2}), Payload(), agent="a", repair=True,
+                         carry=Carry(RULES[:1], ("a",)))
+        self.assertEqual(fixed.values, {"a": 1})
 
     def test_what_cannot_be_repaired_still_raises(self):
         after = Payload((RULES[0], "Cite at least 2 sources"))
         with self.assertRaises(HandoffRejected) as cm:
             guard(Payload(RULES[:2]), after, agent="a", repair=True, carry=Carry(RULES[:1]))
         self.assertEqual([f.kind for f in cm.exception.findings], ["number_changed"])
+
+    def test_the_error_lists_only_what_is_left(self):
+        after = Payload(("Email the customer", "Cite at least 2 sources"))
+        with self.assertRaises(HandoffRejected) as cm:
+            guard(Payload(RULES[:2]), after, agent="a", repair=True, carry=Carry(RULES[:1]))
+        self.assertEqual([f.kind for f in cm.exception.findings], ["number_changed"])
+
+    def test_look_alikes_in_another_order_are_not_damage(self):
+        a, b = RULES[1:3]
+        fixed, found = guard(Payload((a, b)), Payload((b, a)), agent="a", repair=True,
+                             carry=Carry((a, b)))
+        self.assertEqual((fixed.instructions, found), ((b, a), []))
 
     def test_needs_a_carry_list(self):
         with self.assertRaises(ValueError):

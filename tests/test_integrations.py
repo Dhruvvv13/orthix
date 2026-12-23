@@ -177,6 +177,8 @@ class RecorderTest(unittest.TestCase):
         rec.handoff("a", "b", sent="Be brief")
         rec.handoff("b", "c", sent="Hello", parent=False)
         self.assertIsNone(rec.trace.handoffs[1].parent)
+        with self.assertRaises(TraceError):  # an empty id is a mistake, not "no parent"
+            rec.handoff("c", "d", sent="Hello", parent="")
 
     def test_resume_continues_and_validates(self):
         with tempfile.TemporaryDirectory() as folder:

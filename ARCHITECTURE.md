@@ -38,8 +38,9 @@ flowchart LR
 | Component | Responsibility | Does not |
 | --- | --- | --- |
 | `model.py` | Defines `Trace`, `Handoff`, `Payload`, `Task`, `Finding`. Parses JSON into them and validates every field, raising `TraceError` with a path-qualified message. | Compare anything. |
-| `extract.py` | Pure text helpers: `numbers(text)`, `is_negated(text)`, `skeleton(text)`. | Know about handoffs. |
+| `extract.py` | Pure text helpers: `numbers(text)`, `is_negated(text)`, `skeleton(text)`, `dropped_qualifiers(a, b)`, `changed_terms(a, b)`. | Know about handoffs. |
 | `check.py` | Matches instructions; runs the rules; returns `list[Finding]` in a stable order. | Read files or print. |
+| `integrations.py` | Hooks for agent frameworks, built on `guard` and `Recorder`. Imports no framework. | Contain rule logic. |
 | `cli.py` | Parses arguments, loads files (or stdin), runs checks, filters with `--ignore`, renders text or JSON, picks the exit code. | Contain rule logic. |
 | `__init__.py` | Re-exports the public API. | Anything else. |
 
@@ -131,6 +132,19 @@ The same matcher and rules run. Only severities change, and some rules are skipp
 - Tasks aren't followed: changing their status is the agents' work, and the rules already report missing tasks and unsupported claims.
 
 **Finding order:** by handoff order in the trace, then by rule order in the table above, then by item index. The same input always gives byte-identical output, which the golden test relies on.
+
+### 4.6 Opt-in checks and trust labels (v0.4)
+
+Both opt-in checks run on instructions that are already paired, next to the negation and number rules.
+
+- **`terms`** compares the content words of the two skeletons: function words are ignored, a crude stemmer equates "flight" and "flights", and words are counted, so swapping one of two uses shows. It fires only when each side has a word the other lacks. An addition ("please") or an omission alone is not a swap. All-capital words keep their identity, so "US" is not the pronoun "us".
+- **`qualifiers`** uses a word list grouped by meaning (`extract.QUALIFIERS`). Losing the whole group counts, so "unconfirmed" -> "not confirmed" doesn't fire. "must" counts only when something weaker replaced it. A flipped pair is skipped, because `polarity_flip` already reports it.
+
+With either check on, identical instructions pair before equal skeletons do. Without one, the v0.2 order is kept, so existing traces keep their reports.
+
+**Trust.** `lineage` gives every fact the least trusted `source` among the payloads it was in. For each agent, `check_trace` takes the instructions it received whose source is `tool` or `web`, and reports the ones it passed on. A trace with no `source` skips this step.
+
+**Repair.** `guard(repair=True)` replaces a carried instruction only if the rules object to its pair, so harmless rewording stays. Lost ones are added at the end. The result is then checked like any other payload.
 
 ## 5. Backend, frontend, database, APIs, AI/ML
 
