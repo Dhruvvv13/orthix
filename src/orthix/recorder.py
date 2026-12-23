@@ -15,7 +15,7 @@ import os
 import tempfile
 from typing import Any
 
-from orthix.model import Carry, Trace, parse_trace
+from orthix.model import Carry, Trace, load_trace, parse_trace
 
 
 class Recorder:
@@ -30,15 +30,24 @@ class Recorder:
                                   "values": list(carry.values)}
         self._trace = parse_trace(self._obj, "recorder")
 
+    @classmethod
+    def resume(cls, path: str | os.PathLike) -> "Recorder":
+        """Continue the trace already saved at `path`. Raises TraceError or OSError."""
+        recorder = cls(path)
+        recorder._trace = load_trace(path)  # validates, duplicate keys included
+        with open(path, encoding="utf-8-sig") as fh:
+            recorder._obj = json.load(fh)
+        return recorder
+
     def handoff(self, frm: str, to: str, *, sent: dict | str, received: dict | str | None = None,
-                parent: str | None = None, id: str | None = None) -> str:
+                parent: str | bool | None = None, id: str | None = None) -> str:
         """Record one handoff and return its id ("h1", "h2", ... unless given).
 
         `sent` and `received` are payload dicts or plain-text messages.
         `received=None` means the receiver got exactly what was sent (an in-process
         handoff), so only the checks inside agents apply. `parent` names the handoff whose
         `received` the sender acted on; leave it out for a plain pipeline, where it is
-        inferred. Raises TraceError, and records nothing, if the handoff is invalid.
+        inferred; `parent=False` says this handoff starts a new chain. Raises TraceError, and records nothing, if the handoff is invalid.
         """
         hid = id if id is not None else f"h{len(self._obj['handoffs']) + 1}"
         entry: dict[str, Any] = {
@@ -49,7 +58,7 @@ class Recorder:
         }
         candidate = copy.copy(self._obj)
         if parent is not None:
-            entry["parent"] = parent
+            entry["parent"] = None if parent is False else parent
             candidate["version"] = max(candidate["version"], 2)
         if isinstance(entry["sent"], str) or isinstance(entry["received"], str):
             candidate["version"] = 3  # plain-text payloads

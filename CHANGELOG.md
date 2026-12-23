@@ -8,6 +8,8 @@ orthix follows semantic versioning. Before 1.0, a minor release may change behav
 - **Compaction check.** `orthix compaction BEFORE AFTER [AFTER ...]` checks whether summaries of a context kept its instructions and values. `--carry FILE` lists what every summary must keep, and `--blame` shows which pass lost each fact.
 - **Dropped-qualifier check (opt-in).** `--check qualifiers` and `check=["qualifiers"]` report `qualifier_dropped` when a matched instruction lost a word that limited it ("only", "confidential", "unconfirmed", "approximately", "except"), or when "must" was softened to "should". `--qualifier WORD` and `qualifiers=[...]` add your own words.
 - **Auto-repair in `guard`.** `guard(..., repair=True)` puts dropped or changed *carried* facts back word for word and returns `(payload, findings)`. It touches nothing else, and still raises for what it can't fix.
+- **Framework integrations** (`orthix.integrations`, no new dependency). `ClaudeHooks` for the Claude Agent SDK and `orthix hook --rules FILE` for Claude Code deny a subagent brief that lost a rule, tell the lead agent which one, and record briefs and results. `openai_filter` records what an OpenAI Agents SDK handoff filter dropped, and can stop the run.
+- `Recorder.resume(path)`, and `Recorder.handoff(parent=False)` to start a new chain.
 
 ## 0.3.0 (2026-12-17)
 

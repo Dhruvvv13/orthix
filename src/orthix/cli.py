@@ -1,8 +1,11 @@
 """Command-line interface: the only module that touches argv, stdio, and exit codes."""
 
 import argparse
+import contextlib
 import json
+import os
 import sys
+import time
 from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
@@ -30,6 +33,8 @@ def main(argv: list[str] | None = None) -> int:
         return _check_text(argv[1:])
     if argv[:1] == ["compaction"]:
         return _compaction(argv[1:])
+    if argv[:1] == ["hook"]:
+        return _hook(argv[1:])
     parser = _parser()
     args = parser.parse_args(argv)
     _check_opts(parser, args)
@@ -158,6 +163,68 @@ def _carry_problem(rules: Payload, before: Payload, threshold: float) -> str | N
                  for f in found if f.severity == ERROR), None)
 
 
+def _hook(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="orthix hook",
+        description="A Claude Code command hook. Reads one hook event from stdin. Denies a "
+                    "subagent brief (PreToolUse on Agent) that lost a rule, and with --trace "
+                    "records briefs and results (PostToolUse on Agent and SubagentHandback).",
+        epilog="Exit codes: 0 handled, 2 bad rules, options or input, which blocks the brief.",
+    )
+    parser.add_argument("--rules", metavar="FILE", required=True,
+                        help="text file of the rules and 'key: value' lines every brief must keep")
+    parser.add_argument("--trace", metavar="FILE", help="trace file to create or add to")
+    parser.add_argument("--threshold", type=float, default=0.8, metavar="FLOAT",
+                        help="instruction match similarity in (0, 1] (default: 0.8)")
+    _checks(parser)
+    args = parser.parse_args(argv)
+    payloads = _load_texts(parser, args, [args.rules])
+    if isinstance(payloads, int):
+        return payloads
+    if not payloads[0].instructions and not payloads[0].values:
+        return _fail(f"{args.rules}: no instructions or values found")
+    from orthix.integrations import ClaudeHooks  # only this command needs it
+    try:
+        event = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
+        if not isinstance(event, dict):
+            raise ValueError("expected a JSON object")
+        # Only recording touches the trace, so a brief is never held up by the file.
+        record = args.trace if event.get("hook_event_name") == "PostToolUse" else None
+        with _lock(record):
+            out = ClaudeHooks(Path(args.rules).read_text(encoding="utf-8-sig"), path=record,
+                              resume=True, threshold=args.threshold, check=args.check,
+                              qualifiers=args.qualifier).handle(event)
+    except OSError as e:
+        return _fail(f"{e.filename or args.trace}: {e.strerror or e}")
+    except (ValueError, KeyError, TypeError, AttributeError) as e:  # TraceError included
+        return _fail(f"hook event: {e}")
+    if out:
+        print(json.dumps(out))
+    return 0
+
+
+@contextlib.contextmanager
+def _lock(path: str | None, wait: float = 10):
+    """One writer at a time: parallel subagents finish in separate hook processes."""
+    if path is None:
+        yield
+        return
+    lock, deadline = f"{path}.lock", time.monotonic() + wait
+    while True:
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL))
+            break
+        except (FileExistsError, PermissionError) as e:  # Windows: being deleted
+            if time.monotonic() > deadline:
+                raise OSError(e.errno, "still locked; delete it if no hook is running",
+                              lock) from None
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        os.unlink(lock)
+
+
 def _text_options(parser: argparse.ArgumentParser) -> None:
     """Options shared by the plain-text commands."""
     parser.add_argument("--json", action="store_true", help="print a compact JSON report")
@@ -252,7 +319,8 @@ def _parser() -> argparse.ArgumentParser:
                "2 usage error or invalid input. "
                "See also: orthix blame TRACE (where each fact was first lost or changed), "
                "orthix check-text SENT RECEIVED (two plain-text messages), "
-               "orthix compaction BEFORE AFTER... (summaries of a context).",
+               "orthix compaction BEFORE AFTER... (summaries of a context), "
+               "orthix hook --rules FILE (a Claude Code hook).",
     )
     _common(parser)
     _gate(parser)
