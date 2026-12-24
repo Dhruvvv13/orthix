@@ -635,7 +635,7 @@ Then it was run on data nobody here wrote. On the PAWS paraphrase set it fails: 
 | --- | --- | --- |
 | 3 | `--check qualifiers` | Words are grouped by meaning, so "unconfirmed" -> "not confirmed" is fine. The dataset's public release has no model outputs, so only recognition is measured, and that is stated. |
 | 4 | `guard(repair=True)` | Restores carried facts only, word for word. Anything else would be inventing text. |
-| 5 | `ClaudeHooks`, `orthix hook`, `openai_filter` | No framework is imported. Checked once against the real `openai-agents` 0.29.0 runner with a fake model, and against the `claude-agent-sdk` 0.2.204 types. Not yet run inside a live Claude session. |
+| 5 | `ClaudeHooks`, `orthix hook`, `openai_filter` | No framework is imported. Checked once against the real `openai-agents` 0.29.0 runner with a fake model, and against the `claude-agent-sdk` 0.2.204 types. Run once in a live Claude Code session (2.1.358) after release: a brief that dropped a rule was denied, the corrected one passed, and both the brief and the result were recorded. The Agent SDK route has not been run live. |
 | 6 | `source`, `untrusted_instruction` | The least trusted source wins. A warning, because forwarding web content can be fine. |
 | 8 | `EVALUATION.md` | Datasets are downloaded by hash, not stored, because one has no license. |
 

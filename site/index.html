@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>orthix: find the agent that dropped the instruction</title>
+<meta name="description" content="Check multi-agent handoffs for lost instructions, changed numbers, and unsupported claims.">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Geist:wght@300;400;500&family=Inter:ital,wght@1,200&display=swap">
+<style>
+:root { --black: #0a0a09; --paper: #f0ede6; --ink: #1b1b19; --soft: #65625b; --dim: #a9a69e; --line: #33322f; --orange: #ff8a00; --red: #c4262e; --rose: #ff7a6b; --green: #1f7a4d; --sans: Geist, "Segoe UI", sans-serif; --mono: "Geist Mono", Consolas, monospace; --out: cubic-bezier(.33, 1, .68, 1); --gut: clamp(1.25rem, 4.5vw, 4rem); }
+*, *::before, *::after { box-sizing: border-box; margin: 0; }
+html { background: var(--black); -webkit-text-size-adjust: 100%; }
+body { font: 300 clamp(1rem, 1.4vw, 1.2rem)/1.45 var(--sans); color: var(--paper); background: var(--black); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+a { color: inherit; text-decoration: none; }
+ul, ol { list-style: none; padding: 0; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--orange); outline-offset: 3px; }
+h1, h2, .big { font-weight: 300; line-height: 1.12; letter-spacing: -.025em; text-wrap: balance; }
+h1 { font-size: clamp(2.9rem, 7.4vw, 6.7rem); }
+h2, .big { font-size: clamp(2.6rem, 6.2vw, 5.4rem); }
+h3 { font-size: clamp(1.1rem, 1.6vw, 1.35rem); font-weight: 400; line-height: 1.35; text-wrap: balance; }
+p { text-wrap: pretty; }
+code, pre { font-family: var(--mono); font-weight: 400; }
+code { font-size: .92em; }
+section { position: relative; }
+.skip { position: fixed; z-index: 20; top: 8px; left: 8px; padding: .6rem 1rem; background: var(--paper); color: var(--ink); transform: translateY(-200%); }
+.skip:focus { transform: none; }
+.logo { font: italic 200 1.8rem/1 Inter, var(--sans); letter-spacing: -.02em; }
+
+/* Opening */
+header { position: relative; z-index: 8; display: flex; justify-content: center; padding: 2.4rem 1rem; }
+header > a { display: flex; align-items: center; gap: 9px; min-height: 32px; }
+.hero { z-index: 1; text-align: center; padding: 0 1rem; overflow: clip; margin-bottom: -18vh; }
+.pill { display: inline-flex; align-items: center; gap: 12px; min-height: 36px; padding: 6px 18px; margin-bottom: 2rem; border-radius: 9px; background: var(--orange); color: #1b1000; font: 500 .8rem/1.4 var(--mono); transition: background .2s; }
+.pill:hover { background: #ffa033; }
+.w { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: .16em; margin-bottom: -.16em; }
+.w > span { display: inline-block; }
+.screen { width: min(1240px, 100%); margin: 3.6rem auto 0; padding: 14px; border: 2px solid #55534e; border-bottom: 0; border-radius: 34px 34px 0 0; background: #151513; text-align: left; }
+.term { border-radius: 22px 22px 0 0; overflow: hidden; background: var(--paper); color: var(--ink); padding-bottom: 22vh; }
+.term > p { padding: 1.1rem clamp(1rem, 3vw, 2.4rem); font: 400 .95rem/1.5 var(--mono); background: #1d1d1b; color: var(--paper); }
+.term > p + p { background: none; color: var(--soft); border-bottom: 1px solid #1b1b1922; }
+.hop { padding: 1rem clamp(1rem, 3vw, 2.4rem) 0; }
+.hop h4 { font: 500 1rem/1.6 var(--sans); }
+.hop li { display: grid; grid-template-columns: 5rem 11.5rem minmax(0, 1fr); gap: .2rem 1rem; padding: .28rem 0; font: 400 .9rem/1.5 var(--mono); }
+.hop q { quotes: none; overflow-wrap: anywhere; }
+.hop b { font-weight: 500; } .error b { color: var(--red); } .warning b { color: #8a5300; } .info b { color: var(--soft); }
+
+/* Paper sections */
+.paper { z-index: 2; background: var(--paper); color: var(--ink); text-align: center; padding: 20vh var(--gut); display: flex; flex-direction: column; align-items: center; gap: 1.2rem; }
+.paper h2 { max-width: 12em; }
+.paper p { color: var(--soft); }
+.paper .sub { max-width: 27em; font-size: clamp(1.25rem, 2.3vw, 1.9rem); line-height: 1.4; text-wrap: balance; }
+.read { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem 2.4rem; margin-top: 2rem; }
+.read a { padding: .6rem 0; color: var(--soft); border-bottom: 1px solid #1b1b1933; transition: color .2s, border-color .2s; }
+.read a:hover { color: var(--ink); border-color: currentColor; }
+.paper .label { font: 400 .82rem/1.5 var(--mono); }
+.flow { padding-top: 14vh; }
+.flow > p { max-width: 35em; text-wrap: balance; }
+figure { position: relative; width: 100%; max-width: 1400px; margin-top: 1.5rem; }
+figure::before { content: ""; position: absolute; inset: -40px 0; background: repeating-linear-gradient(90deg, #1a1a1a0d 0 1px, #0000 1px 20px), repeating-linear-gradient(#1a1a1a0d 0 1px, #0000 1px 20px); -webkit-mask: radial-gradient(closest-side, #000, #0000); mask: radial-gradient(closest-side, #000, #0000); }
+figure svg { position: relative; display: block; width: 100%; height: auto; overflow: visible; }
+figure .of-tall { display: none; max-width: 400px; margin: 0 auto; }
+figure path { fill: none; stroke: var(--ink); stroke-width: 1.7; stroke-linecap: round; }
+.of-dot { fill: none; stroke: var(--ink); stroke-width: 2; } .of-core { fill: var(--ink); }
+.of-bad { fill: var(--red); } figure .of-x { stroke: #fff; stroke-width: 2; } .of-ring { fill: none; stroke: var(--red); opacity: 0; }
+.of-skip { fill: none; stroke: #8e8c87; stroke-width: 1.8; stroke-dasharray: 2.6 3.1; }
+figure .of-dots { stroke: #a5a29b; stroke-width: 2; stroke-dasharray: .1 7; } figure .of-dash { stroke-dasharray: 6 6; stroke-width: 1.4; stroke-linecap: butt; }
+figure text { font: 400 14px var(--mono); font-variant-ligatures: none; fill: var(--soft); }
+figure .of-name { font: 500 18px var(--sans); fill: var(--ink); } figure .of-braces { font-size: 30px; }
+figure .of-ok { stroke: var(--green); } figure .of-no { stroke: var(--red); } .of-o { fill: none; stroke: var(--soft); stroke-width: 1.3; }
+figure .of-bad-l .of-sub { fill: var(--red); } figure .of-skip-l .of-name { fill: var(--soft); }
+figure .of-deploy text { font-size: 12.5px; letter-spacing: .08em; } figure .of-deploy .of-dep { font-size: 14px; fill: var(--ink); }
+.wait :is(.of-line, .of-node, .of-label, .of-after, .of-braces) { opacity: 0; }
+.go .of-line { stroke-dasharray: 1; animation: draw var(--l) linear var(--d) backwards; }
+.go :is(.of-node, .of-label, .of-after) { animation: fade .35s ease-out var(--d) backwards; }
+.go .of-braces { animation: fade .35s ease-out 2.35s backwards; }
+.go .of-ring { transform-box: fill-box; transform-origin: center; animation: ring 1.1s ease-out 2.95s; }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes ring { from { opacity: .6; } to { opacity: 0; transform: scale(5); } }
+@keyframes fade { from { opacity: 0; } }
+
+/* Four steps: a plain list, pinned and swapped while scrolling on larger screens */
+.steps { overflow-x: clip; background: var(--black); padding: 5rem var(--gut); }
+.step { display: grid; gap: 1.8rem; padding-bottom: 4rem; }
+.step + .step { border-top: 1px solid var(--line); padding-top: 4rem; }
+.step:last-child { padding-bottom: 0; }
+.say { display: flex; flex-direction: column; gap: 1.1rem; max-width: 33rem; }
+.say p { color: #bfbcb4; }
+.ui { min-width: 0; display: flex; flex-direction: column; border-radius: 18px; overflow: hidden; background: var(--paper); color: var(--ink); border: 1px solid #55534e; }
+.cmd { padding: .95rem 1.4rem; background: #1d1d1b; color: var(--paper); font: 400 .88rem/1.5 var(--mono); overflow: hidden; }
+.cmd span { display: inline-block; max-width: 100%; white-space: nowrap; }
+.body { flex: 1; display: grid; gap: 1.6rem; padding: 1.4rem; align-content: start; }
+.body h4 { font: 500 1rem/1.5 var(--sans); }
+.ui .hop { padding: 0; } .ui .hop li { grid-template-columns: auto 1fr; gap: .1rem .7rem; padding: .5rem 0; font-size: .85rem; } .ui .hop q { grid-column: 1 / -1; color: var(--soft); }
+.places { display: grid; align-content: start; }
+.places button { display: grid; gap: .1rem; min-height: 44px; padding: .45rem .8rem .45rem 2.3rem; text-align: left; }
+.places button:hover, .places [aria-pressed="true"] { background: #1b1b1912; border-radius: 8px; }
+.places b, .rail b { font-weight: 500; font-size: .95rem; line-height: 1.35; } .places span, .rail span { color: var(--soft); font: 400 .8rem/1.4 var(--mono); }
+.rail li { padding: .5rem 0 .5rem 2.3rem; display: grid; align-content: start; }
+.rail li, .places button { position: relative; }
+.rail li::before, .places button::before { content: ""; position: absolute; z-index: 1; left: .8rem; top: .85rem; width: 11px; height: 11px; border: 2px solid var(--ink); border-radius: 50%; background: var(--paper); }
+.rail li:not(:last-child)::after, .places button:not(:last-child)::after { content: ""; position: absolute; z-index: 1; left: calc(.8rem + 4.7px); top: calc(.85rem + 11px); height: calc(100% - 11px); border-left: 1.7px solid var(--ink); }
+.rail .broke::before { background: var(--red); border-color: var(--red); } .rail .broke span, .rail .bad span { color: var(--red); } .rail .bad::before { border-color: var(--red); }
+.places [aria-pressed="true"]::before { background: var(--red); border-color: var(--red); }
+.rail .first { background: #c4262e14; border-radius: 8px; } .rail .first span::after { content: "broke here first"; display: block; font-weight: 500; }
+.rail .gate::before { border-radius: 3px; } .rail .gate:not(.broke)::before { background: var(--green); border-color: var(--green); } .rail .gate:not(.broke) span { color: var(--green); }
+.rail .idle b { color: var(--soft); } .rail .idle::before { border-color: #8e8c87; } .rail li:has(+ .idle)::after { border-left-style: dashed; border-color: #8e8c87; }
+.rail .warn::before { background: #8a5300; border-color: #8a5300; } .rail .warn span { color: #8a5300; } .rail .file::before { border-radius: 2px; background: var(--ink); }
+.pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick button { min-height: 44px; padding: 0 1.1rem; border: 1px solid #1b1b1933; border-radius: 24px; font: 400 .85rem/1 var(--mono); color: var(--soft); transition: border-color .2s, color .2s, background .2s; }
+.pick button:not([aria-pressed="true"]):hover { border-color: var(--ink); color: var(--ink); } .pick [aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.two { display: grid; gap: 1.6rem; }
+.out { font: 400 .88rem/1.6 var(--mono); overflow-wrap: anywhere; } .out p, .res > p { color: var(--ink); } .out li { padding: .8rem 0; margin-top: .8rem; border-top: 1px solid #1b1b1926; color: var(--soft); } .out em { display: block; font-style: normal; color: var(--red); }
+.msgs h4 { font: 400 .8rem/1.5 var(--mono); color: var(--soft); } .msgs h4 ~ h4 { margin-top: .8rem; } .msgs > ul li { font-size: 1rem; line-height: 1.6; } .msgs .hit { color: var(--red); font-weight: 400; }
+.res { margin-top: 1rem; border-top: 1px solid #1b1b1926; } .ui .res { padding-top: .9rem; } .res > p { font: 400 .88rem/1.5 var(--mono); } .res .no { color: var(--red); font-weight: 500; } .res .yes { color: var(--green); font-weight: 500; }
+.code { font-size: .7rem; line-height: 1.75; } .ln { display: block; padding: 0 .6rem; margin: 0 -.6rem; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.75em; } .ln.new { background: #1f7a4d1c; box-shadow: inset 2px 0 var(--green); }
+.swap { display: grid; }
+.view { grid-area: 1 / 1; min-width: 0; transition: opacity .3s var(--out), transform .5s var(--out), visibility 0s; }
+.view.off { opacity: 0; visibility: hidden; transform: translateX(20px); transition-delay: 0s, 0s, .3s; }
+@media (min-width: 640px) {
+  .body { padding: 1.8rem 2rem; } .cmd { padding-inline: 2rem; }
+  .code { font-size: .82rem; }
+  .two, .body:not(.one) { grid-template-columns: minmax(0, 1fr) 13.5rem; gap: 1.6rem 2.2rem; }
+}
+@media (max-width: 639px) { .places { order: -1; } }
+@media (min-width: 1200px) and (min-height: 761px) {
+  .cmd, .ui .hop li, .out, .res > p { font-size: 1rem; } .code { font-size: .94rem; } .body h4 { font-size: 1.15rem; } .msgs h4 { font-size: .9rem; } .msgs > ul li { font-size: 1.15rem; }
+  .places b, .rail b { font-size: 1.05rem; } .places span, .rail span { font-size: .88rem; } .places button, .rail li { padding-block: .6rem; } .rail li::before, .places button::before { top: 1.02rem; } .rail li:not(:last-child)::after, .places button:not(:last-child)::after { top: calc(1.02rem + 11px); }
+  .two, .body:not(.one) { grid-template-columns: minmax(0, 1fr) 15.5rem; }
+}
+/* Each panel plays once when its step comes up: the command types itself, then the run fills in */
+@media (prefers-reduced-motion: no-preference) {
+  .js .step:not(.play):not(.past) :is(.a, .cmd span) { opacity: 0; }
+  .js .play .a { animation: up .45s var(--out) var(--t) backwards; }
+  .js .play .cmd span { animation: type .8s steps(var(--n)) .15s backwards; }
+  .js .play .ln.new { animation: mark .5s ease-out var(--t) backwards; }
+}
+@keyframes up { from { opacity: 0; transform: translateY(8px); } }
+@keyframes type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes mark { from { background-color: #0000; box-shadow: inset 0 0 #0000; } }
+@media (min-width: 900px) and (min-height: 600px) {
+  .js .steps { height: 520vh; padding: 0; }
+  .js .stage { position: sticky; top: 0; height: 100vh; }
+  .js .step { position: absolute; inset: 0; grid-template-columns: minmax(250px, 25vw) minmax(0, 1fr); gap: clamp(2rem, 4.5vw, 5rem); align-items: center; max-width: 1560px; margin: 0 auto; padding: 5vh var(--gut) 12vh; border: 0; pointer-events: none; }
+  .js .step.on { pointer-events: auto; }
+  .js .ui { height: min(590px, 100%); transition: opacity .4s var(--out), transform .8s var(--out); }
+  .js .step:not(.on) .ui { opacity: 0; transform: translateY(40px); } .js .step.past .ui { transform: translateY(-40px); }
+  .js .say > * { transition: opacity .4s var(--out), transform .8s var(--out); }
+  .js .step:not(.on) .say > * { opacity: 0; transform: translateY(50px); } .js .step.past .say > * { transform: translateY(-50px); }
+}
+
+/* Wherever */
+.where { z-index: 2; background: var(--paper); color: var(--ink); padding: 20vh var(--gut) 0; overflow: clip; }
+.where > div { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 3.5rem; max-width: 1400px; margin: 0 auto; align-items: end; }
+.where h2 { margin-bottom: 1.4rem; } .where p { max-width: 24em; color: var(--soft); }
+.tool { border-radius: 26px 26px 0 0; background: #151513; border: 2px solid #55534e; border-bottom: 0; color: var(--paper); box-shadow: 0 30px 60px #0004; }
+.tool h3 { padding: 1rem clamp(1.1rem, 2vw, 1.9rem); border-bottom: 1px solid var(--line); font: 400 .85rem/1.4 var(--mono); color: var(--dim); }
+.tool pre { padding: 1.6rem clamp(1.1rem, 2vw, 1.9rem) 5rem; font-size: clamp(.74rem, 1.05vw, .95rem); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool em { font-style: normal; color: var(--rose); }
+.text pre { padding-bottom: .4rem; } .text .hop { padding: .8rem clamp(1.1rem, 2vw, 1.9rem) 0; } .text .hop li { grid-template-columns: auto 1fr; gap: 0 .8rem; } .text .hop q { grid-column: 1 / -1; color: #bfbcb4; } .text .error b { color: var(--rose); }
+.ci { margin-top: 3.5rem; } .text { min-height: 62vh; padding-bottom: 3rem; }
+
+/* Accuracy */
+.proof { z-index: 1; padding: 28vh var(--gut) 16vh; display: flex; flex-direction: column; align-items: center; gap: 1.6rem; text-align: center; }
+.proof h2 { font-size: clamp(2.4rem, 5.2vw, 4.5rem); max-width: 14em; }
+.scores { display: flex; gap: 4%; width: 100%; max-width: 1400px; margin-top: 2rem; text-align: left; }
+.score { flex: 1 1 0; min-width: 0; transition: flex-grow .5s var(--out); }
+.plot { display: grid; place-items: center; height: min(34vw, 460px); padding: 2rem; margin-bottom: 1.3rem; background: #171715; }
+.plot svg { width: 100%; height: 100%; max-width: 250px; min-height: 0; }
+.plot circle { fill: none; stroke: #6b6860; stroke-width: 1.2; } .plot .full { fill: var(--orange); stroke: var(--orange); } .alarm .plot .full { fill: var(--rose); stroke: var(--rose); }
+.score strong { display: block; font-weight: 300; font-size: clamp(1.8rem, 3vw, 2.6rem); line-height: 1.2; letter-spacing: -.02em; }
+.score p { color: #bfbcb4; } .score p + p { margin-top: .8rem; color: var(--dim); font: 400 .85rem/1.55 var(--mono); }
+@media (hover: hover) and (min-width: 900px) { .score:hover { flex-grow: 1.5; } }
+.proof > p { max-width: 42em; margin-top: 1.5rem; color: var(--dim); }
+.proof > p a, .end a { text-decoration: underline; text-decoration-color: #6b6860; text-underline-offset: .22em; }
+.proof > p a:hover, .end a:hover { color: var(--paper); text-decoration-color: currentColor; }
+
+/* Install */
+.end { display: flex; flex-direction: column; align-items: center; gap: 2.2rem; padding: 18vh 1rem 24vh; text-align: center; }
+.go-big { display: grid; place-content: center; gap: .6rem; width: min(58vh, 82vw); aspect-ratio: 1; border-radius: 50%; background: var(--orange); color: #1b1000; box-shadow: inset 0 4px 24px #ffc27a; transition: transform .2s; }
+.go-big code { font-size: clamp(.95rem, 2.2vh, 1.15rem); font-weight: 500; }
+.end nav { display: flex; flex-wrap: wrap; justify-content: center; gap: .2rem 1.6rem; } .end nav a { padding: .6rem 0; }
+.end small { font-size: .9rem; color: var(--dim); text-wrap: balance; }
+
+/* Bar at the bottom, or one round button on phones */
+.dock { position: fixed; z-index: 9; left: 1rem; right: 1rem; bottom: 1rem; max-width: 1328px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px; border-radius: 12px; background: #1d1d1bd9; -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); box-shadow: 0 6px 20px #0003; }
+.dock > div { display: flex; align-items: center; gap: 14px; } .dock > div > a[href="#top"] { display: grid; place-items: center; width: 28px; height: 28px; } .dock a[href="#top"] svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.dock hr { width: 0; height: 20px; border: 0; border-left: 2px solid #fff3; }
+.tab { position: relative; display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid #3a3936; border-radius: 8px; background: #1b1b19; transition: background .2s, color .2s; }
+.tab svg { width: 17px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.tab:hover { background: #33322f; } .tab[aria-current] { background: var(--paper); color: var(--ink); }
+.tab[aria-current]::before { content: ""; position: absolute; bottom: -9px; width: 16px; height: 3px; border-radius: 3px; background: var(--paper); }
+.tab span { position: absolute; bottom: 44px; padding: 3px 9px; border: 1px solid #3a3936; border-radius: 6px; background: #1b1b19; color: var(--paper); font: 400 .85rem/1.4 var(--sans); opacity: 0; visibility: hidden; transform: translateY(4px); transition: .2s var(--out); }
+.tab:is(:hover, :focus-visible) span { opacity: 1; visibility: visible; transform: none; }
+.dock .links { gap: 0; } .links a { padding: 9px 15px; font-weight: 400; font-size: 1rem; } .links a:not(.cta):hover { color: #fff; }
+.links .cta { margin-left: 12px; padding: 9px 22px; border-radius: 8px; background: var(--orange); color: #1b1000; font-weight: 500; } .links .cta:hover { background: #ffa033; }
+.fab { display: none; position: fixed; z-index: 9; right: 1rem; bottom: 1rem; width: 88px; height: 88px; place-items: center; border-radius: 50%; background: var(--orange); color: #1b1000; font-weight: 500; font-size: 1.1rem; box-shadow: inset 0 2px 14px #ffc27a, 0 8px 22px #0004; transition: opacity .4s, transform .5s var(--out), visibility .4s; }
+.fab.gone { opacity: 0; visibility: hidden; transform: translateY(12px); }
+.burger, .menu { display: none; }
+
+@media (max-width: 1100px) { figure .of-wide { display: none; } figure .of-tall { display: block; } }
+@media (max-width: 899px) {
+  .dock { display: none; } .fab { display: grid; }
+  header { padding: 1.6rem 1rem 2.2rem; } .hero { margin-bottom: -10vh; }
+  .burger { display: grid; place-items: center; position: absolute; top: 1.15rem; right: .7rem; width: 46px; height: 46px; }
+  .burger i { grid-area: 1 / 1; width: 22px; height: 2px; border-radius: 2px; background: var(--paper); transition: transform .5s var(--out); }
+  .burger i:nth-child(1) { transform: translateY(-7px); } .burger i:nth-child(3) { transform: translateY(7px); }
+  [aria-expanded="true"] i:nth-child(1) { transform: rotate(45deg); } [aria-expanded="true"] i:nth-child(2) { transform: scaleX(0); } [aria-expanded="true"] i:nth-child(3) { transform: rotate(-45deg); }
+  .menu { position: fixed; inset: 0; z-index: 7; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1.2rem; background: var(--black); visibility: hidden; transform: scaleY(0); transform-origin: top; transition: transform .6s var(--out), visibility 0s .6s; }
+  .menu.open { visibility: visible; transform: none; transition-delay: 0s; }
+  .menu a { padding: .3rem 1rem; font-size: 2.7rem; line-height: 1.2; letter-spacing: -.03em; }
+  .menu-open { overflow: hidden; } .menu-open .fab { opacity: 0; visibility: hidden; }
+  .where > div { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+  .text { min-height: 0; } .ci { margin-top: 2rem; border-bottom: 2px solid #55534e; border-radius: 22px; } .ci pre { padding-bottom: 1.6rem; }
+  .scores { flex-direction: column; gap: 3rem; } .plot { height: auto; padding: 1.6rem; } .plot svg { max-width: 200px; }
+  .proof { padding-top: 20vh; } .paper { padding: 15vh 1.25rem; } .flow { padding-top: 9vh; }
+}
+@media (max-width: 640px) {
+  .screen { padding: 8px; border-radius: 24px 24px 0 0; margin-top: 2.4rem; } .term { border-radius: 16px 16px 0 0; max-height: 88vh; }
+  .hop li { grid-template-columns: auto 1fr; font-size: .8rem; gap: 0 .7rem; } .hop q { grid-column: 1 / -1; color: var(--soft); }
+  .read { gap: 0 1.6rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .w > span { animation: rise 1.5s cubic-bezier(.16, 1, .3, 1) calc(.1s + var(--n) * .1s) backwards; }
+  .pill { animation: fade .6s ease-out 1.1s backwards; }
+  .screen { animation: screen 1.3s cubic-bezier(.16, 1, .3, 1) .7s backwards; }
+  header, .dock, .fab { animation: fade .5s ease-out 1.1s backwards; }
+}
+@keyframes rise { from { transform: translateY(130%); } }
+@keyframes screen { from { opacity: 0; transform: translateY(40%); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+/* Short laptop screens */
+@media (min-width: 900px) and (min-height: 600px) and (max-height: 760px) {
+  .js .cmd { padding-block: .6rem; } .js .body { padding-block: 1rem; gap: .9rem; } .js .rail li { padding-block: .3rem; } .js .rail li::before { top: .62rem; } .js .rail li:not(:last-child)::after { top: calc(.62rem + 11px); } .js .ln:empty { display: none; }
+  .js .ui .hop li { padding: .3rem 0; } .js .code { line-height: 1.55; } .js .ln { min-height: 1.55em; } .js .res { margin-top: .6rem; } .js .ui .res { padding-top: .5rem; } .js .msgs h4 ~ h4 { margin-top: .4rem; }
+}
+</style>
+<script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header id="top"><a href="#top" aria-label="orthix, home"><span class="logo" aria-hidden="true">orthix</span></a><button type="button" class="burger" aria-label="Menu" aria-expanded="false" aria-controls="menu"><i></i><i></i><i></i></button></header>
+<nav class="menu" id="menu" aria-label="Menu"><a href="#steps">How it works</a><a href="#proof">Accuracy</a><a href="https://github.com/Dhruvvv13/orthix/blob/main/PROJECT_GUIDE.md">Guide</a><a href="https://github.com/Dhruvvv13/orthix">GitHub</a><a href="#install">Install</a></nav>
+<main id="main">
+<section class="hero">
+  <div class="lead"><a class="pill" href="https://github.com/Dhruvvv13/orthix/releases/tag/v0.4.0">0.4.0 is out: Claude and OpenAI agents <span aria-hidden="true">↗</span></a>
+  <h1><span class="w" style="--n:0"><span>Find</span></span> <span class="w" style="--n:1"><span>the</span></span> <span class="w" style="--n:2"><span>agent</span></span> <span class="w" style="--n:3"><span>that</span></span> <span class="w" style="--n:4"><span>dropped</span></span> <span class="w" style="--n:5"><span>the</span></span> <span class="w" style="--n:6"><span>instruction</span></span></h1></div>
+  <div class="screen"><div class="term"><p>$ orthix examples/trace.json</p><p>run market-report-42: 4 handoffs, 15 findings (10 error, 3 warning, 2 info)</p>
+<div class="hop"><h4>planner -&gt; researcher</h4><ul><li class="error"><b>error</b> <span>lost_instruction</span> <q>"Only use sources published after 2023" not found in received (closest: "Cite at least 2 sources" at 0.35)</q></li><li class="error"><b>error</b> <span>polarity_flip</span> <q>"Do not email the customer" -&gt; "Email the customer"</q></li><li class="error"><b>error</b> <span>number_changed</span> <q>"Cite at least 3 sources" -&gt; "Cite at least 2 sources"</q></li><li class="warning"><b>warning</b> <span>added_instruction</span> <q>"Include a pricing table" was not in sent</q></li></ul></div>
+<div class="hop"><h4>inside researcher</h4><ul><li class="error"><b>error</b> <span>lost_instruction</span> <q>carried: "Never share raw customer data" not passed on (closest: "Email the customer" at 0.54)</q></li></ul></div>
+<div class="hop"><h4>researcher -&gt; writer</h4><ul><li class="error"><b>error</b> <span>missing_value</span> <q>deadline: "2026-12-05" missing in received</q></li><li class="error"><b>error</b> <span>changed_value</span> <q>budget_usd: 500 -&gt; 50</q></li><li class="info"><b>info</b> <span>added_value</span> <q>tone: "casual" was not in sent</q></li></ul></div>
+<div class="hop"><h4>inside writer</h4><ul><li class="warning"><b>warning</b> <span>lost_instruction</span> <q>"Include a pricing table" not passed on (closest: "Cite at least 2 sources" at 0.30)</q></li><li class="error"><b>error</b> <span>number_changed</span> <q>"Keep the report under 800 words." -&gt; "Keep the report under 1500 words"</q></li></ul></div>
+<div class="hop"><h4>writer -&gt; reviewer</h4><ul><li class="error"><b>error</b> <span>missing_task</span> <q>task t3 "Check the figures" missing in received</q></li><li class="warning"><b>warning</b> <span>status_changed</span> <q>task t2: in_progress -&gt; done</q></li><li class="error"><b>error</b> <span>unsupported_done</span> <q>task t2 "Draft the summary" is done with no evidence</q></li></ul></div>
+<div class="hop"><h4>inside reviewer</h4><ul><li class="error"><b>error</b> <span>changed_value</span> <q>budget_usd: 50 -&gt; 500</q></li><li class="info"><b>info</b> <span>added_value</span> <q>approved: true was not in received</q></li></ul></div>
+  </div></div>
+</section>
+<section class="paper">
+  <h2>Every agent looks fine on its own</h2>
+  <p class="sub">So nobody notices when an instruction gets lost on the way, and nobody can say which step broke the final answer.</p>
+  <div class="read"><a href="https://arxiv.org/abs/2503.13657">MAST</a><a href="https://arxiv.org/abs/2505.00212">Who&amp;When</a><a href="https://www.anthropic.com/engineering/multi-agent-research-system">Anthropic</a><a href="https://cognition.ai/blog/dont-build-multi-agents">Cognition</a></div>
+  <p class="label">Published work on how multi-agent systems fail</p>
+</section>
+<section class="paper flow" id="flow">
+  <h2>One flipped instruction stops the run</h2>
+  <p>The writer sent “Do not email the customer”. The reviewer got “Email the customer”. orthix raised an error before anyone acted on it.</p>
+  <figure role="img" aria-label="A run of agents. The planner sends 4 facts to the lead, which hands them to search_web, search_docs and search_data, and all three pass them to the writer. Every step keeps all 4 facts until the writer hands over to the reviewer. There orthix finds a polarity_flip and raises HandoffRejected, so the publisher never runs and nothing is deployed.">
+<svg class="of-wide" viewBox="0 0 1400 400" aria-hidden="true"><path class="of-line" pathLength="1" style="--d:0.3s;--l:0.35s" d="M100 200H266"/><path class="of-line" pathLength="1" style="--d:0.8s;--l:0.15s" d="M294 200H334"/><path class="of-line" pathLength="1" style="--d:0.95s;--l:0.5s" d="M334 200C374 200 372 90 416 90H476"/><path class="of-line" pathLength="1" style="--d:0.95s;--l:0.5s" d="M334 200H476"/><path class="of-line" pathLength="1" style="--d:0.95s;--l:0.5s" d="M334 200C374 200 372 310 416 310H476"/><path class="of-line" pathLength="1" style="--d:1.65s;--l:0.5s" d="M504 90H534C578 90 576 200 616 200"/><path class="of-line" pathLength="1" style="--d:1.65s;--l:0.5s" d="M504 200H616"/><path class="of-line" pathLength="1" style="--d:1.65s;--l:0.5s" d="M504 310H534C578 310 576 200 616 200"/><path class="of-line" pathLength="1" style="--d:2.15s;--l:0.15s" d="M616 200H686"/><path class="of-line" pathLength="1" style="--d:2.5s;--l:0.35s" d="M714 200H893"/><g class="of-after" style="--d:3.3s"><path class="of-dots" d="M921 200H1096M1124 200H1390"/></g><g class="of-node" style="--d:0s"><circle class="of-dot" cx="86" cy="200" r="10"/><circle class="of-core" cx="86" cy="200" r="4"/></g><g class="of-node" style="--d:0.6s"><circle class="of-dot" cx="280" cy="200" r="10"/><circle class="of-core" cx="280" cy="200" r="4"/></g><g class="of-node" style="--d:1.4s"><circle class="of-dot" cx="490" cy="90" r="10"/><circle class="of-core" cx="490" cy="90" r="4"/></g><g class="of-node" style="--d:1.4s"><circle class="of-dot" cx="490" cy="200" r="10"/><circle class="of-core" cx="490" cy="200" r="4"/></g><g class="of-node" style="--d:1.4s"><circle class="of-dot" cx="490" cy="310" r="10"/><circle class="of-core" cx="490" cy="310" r="4"/></g><g class="of-node" style="--d:2.25s"><circle class="of-dot" cx="700" cy="200" r="10"/><circle class="of-core" cx="700" cy="200" r="4"/></g><g class="of-node" style="--d:2.85s"><circle class="of-ring" cx="905" cy="200" r="11"/><circle class="of-bad" cx="905" cy="200" r="11"/><path class="of-x" d="M901 196l8 8m0-8l-8 8"/></g><g class="of-node" style="--d:3.3s"><circle class="of-skip" cx="1110" cy="200" r="10"/></g><g class="of-label of-ok-l" style="--d:0.1s"><text class="of-name" x="86" y="234" text-anchor="middle">planner</text><path class="of-ok" d="M25.936800000000005 252l3 4 6-9"/><text class="of-sub" x="41.936800000000005" y="256" style="font-size:14px">4 facts sent</text></g><g class="of-label of-ok-l" style="--d:0.7s"><text class="of-name" x="280" y="234" text-anchor="middle">lead</text><path class="of-ok" d="M219.9368 252l3 4 6-9"/><text class="of-sub" x="235.9368" y="256" style="font-size:14px">4 facts kept</text></g><g class="of-label of-ok-l" style="--d:1.5s"><text class="of-name" x="490" y="124" text-anchor="middle">search_web</text><path class="of-ok" d="M429.9368 142l3 4 6-9"/><text class="of-sub" x="445.9368" y="146" style="font-size:14px">4 facts kept</text></g><g class="of-label of-ok-l" style="--d:1.5s"><text class="of-name" x="490" y="234" text-anchor="middle">search_docs</text><path class="of-ok" d="M429.9368 252l3 4 6-9"/><text class="of-sub" x="445.9368" y="256" style="font-size:14px">4 facts kept</text></g><g class="of-label of-ok-l" style="--d:1.5s"><text class="of-name" x="490" y="344" text-anchor="middle">search_data</text><path class="of-ok" d="M429.9368 362l3 4 6-9"/><text class="of-sub" x="445.9368" y="366" style="font-size:14px">4 facts kept</text></g><g class="of-label of-ok-l" style="--d:2.35s"><text class="of-name" x="700" y="234" text-anchor="middle">writer</text><path class="of-ok" d="M639.9368 252l3 4 6-9"/><text class="of-sub" x="655.9368" y="256" style="font-size:14px">4 facts kept</text></g><g class="of-label of-bad-l" style="--d:2.95s"><text class="of-name" x="905" y="234" text-anchor="middle">reviewer</text><path class="of-no" d="M840.5982 247l9 9m0-9l-9 9"/><text class="of-sub" x="856.5982" y="256" style="font-size:14px">polarity_flip</text></g><g class="of-label of-skip-l" style="--d:3.4s"><text class="of-name" x="1110" y="234" text-anchor="middle">publisher</text><circle class="of-o" cx="1066.9526" cy="251.5" r="3.6"/><text class="of-sub" x="1078.9526" y="256" style="font-size:14px">never ran</text></g><text class="of-braces" x="700" y="150" text-anchor="middle">{}</text><g class="of-label of-bad-l" style="--d:2.95s"><text class="of-sub" x="905" y="174" text-anchor="middle">raised HandoffRejected</text></g><g class="of-after of-deploy" style="--d:3.4s"><text x="1262" y="52" text-anchor="middle" class="of-dep">DEPLOY</text><path class="of-dash" d="M1262 70V256"/><text x="1247" y="88" text-anchor="end">← CI</text><text x="1277" y="88" opacity=".6">PRODUCTION →</text></g></svg>
+<svg class="of-tall" viewBox="0 0 342 730" aria-hidden="true"><path class="of-line" pathLength="1" style="--d:0.3s;--l:0.35s" d="M171 38V100"/><path class="of-line" pathLength="1" style="--d:0.8s;--l:0.15s" d="M171 128V150"/><path class="of-line" pathLength="1" style="--d:0.95s;--l:0.5s" d="M171 150C171 190 57 172 57 204V218"/><path class="of-line" pathLength="1" style="--d:0.95s;--l:0.5s" d="M171 150V218"/><path class="of-line" pathLength="1" style="--d:0.95s;--l:0.5s" d="M171 150C171 190 285 172 285 204V218"/><path class="of-line" pathLength="1" style="--d:1.65s;--l:0.5s" d="M57 294V302C57 338 171 320 171 360"/><path class="of-line" pathLength="1" style="--d:1.65s;--l:0.5s" d="M171 294V360"/><path class="of-line" pathLength="1" style="--d:1.65s;--l:0.5s" d="M285 294V302C285 338 171 320 171 360"/><path class="of-line" pathLength="1" style="--d:2.15s;--l:0.15s" d="M171 360V386"/><path class="of-line" pathLength="1" style="--d:2.5s;--l:0.35s" d="M171 414V488"/><g class="of-after" style="--d:3.3s"><path class="of-dots" d="M171 516V590M171 618V724"/></g><g class="of-node" style="--d:0s"><circle class="of-dot" cx="171" cy="24" r="10"/><circle class="of-core" cx="171" cy="24" r="4"/></g><g class="of-node" style="--d:0.6s"><circle class="of-dot" cx="171" cy="114" r="10"/><circle class="of-core" cx="171" cy="114" r="4"/></g><g class="of-node" style="--d:1.4s"><circle class="of-dot" cx="57" cy="232" r="10"/><circle class="of-core" cx="57" cy="232" r="4"/></g><g class="of-node" style="--d:1.4s"><circle class="of-dot" cx="171" cy="232" r="10"/><circle class="of-core" cx="171" cy="232" r="4"/></g><g class="of-node" style="--d:1.4s"><circle class="of-dot" cx="285" cy="232" r="10"/><circle class="of-core" cx="285" cy="232" r="4"/></g><g class="of-node" style="--d:2.25s"><circle class="of-dot" cx="171" cy="400" r="10"/><circle class="of-core" cx="171" cy="400" r="4"/></g><g class="of-node" style="--d:2.85s"><circle class="of-ring" cx="171" cy="500" r="11"/><circle class="of-bad" cx="171" cy="500" r="11"/><path class="of-x" d="M167 496l8 8m0-8l-8 8"/></g><g class="of-node" style="--d:3.3s"><circle class="of-skip" cx="171" cy="604" r="10"/></g><g class="of-label of-ok-l" style="--d:0.1s"><text class="of-name" x="195" y="25">planner</text><path class="of-ok" d="M195 43l3 4 6-9"/><text class="of-sub" x="211" y="47" style="font-size:14px">4 facts sent</text></g><g class="of-label of-ok-l" style="--d:0.7s"><text class="of-name" x="195" y="110">lead</text><path class="of-ok" d="M195 128l3 4 6-9"/><text class="of-sub" x="211" y="132" style="font-size:14px">4 facts kept</text></g><g class="of-label of-ok-l" style="--d:1.5s"><text class="of-name" x="57" y="264" text-anchor="middle">search_web</text><path class="of-ok" d="M22.968400000000003 282l3 4 6-9"/><text class="of-sub" x="38.9684" y="286" style="font-size:14px">4 kept</text></g><g class="of-label of-ok-l" style="--d:1.5s"><text class="of-name" x="171" y="264" text-anchor="middle">search_docs</text><path class="of-ok" d="M136.9684 282l3 4 6-9"/><text class="of-sub" x="152.9684" y="286" style="font-size:14px">4 kept</text></g><g class="of-label of-ok-l" style="--d:1.5s"><text class="of-name" x="285" y="264" text-anchor="middle">search_data</text><path class="of-ok" d="M250.9684 282l3 4 6-9"/><text class="of-sub" x="266.9684" y="286" style="font-size:14px">4 kept</text></g><g class="of-label of-ok-l" style="--d:2.35s"><text class="of-name" x="195" y="396">writer</text><path class="of-ok" d="M195 414l3 4 6-9"/><text class="of-sub" x="211" y="418" style="font-size:14px">4 facts kept</text></g><g class="of-label of-bad-l" style="--d:2.95s"><text class="of-name" x="195" y="496">reviewer</text><path class="of-no" d="M195 509l9 9m0-9l-9 9"/><text class="of-sub" x="211" y="518" style="font-size:14px">polarity_flip</text></g><g class="of-label of-skip-l" style="--d:3.4s"><text class="of-name" x="195" y="600">publisher</text><circle class="of-o" cx="199" cy="617.5" r="3.6"/><text class="of-sub" x="211" y="622" style="font-size:14px">never ran</text></g><text class="of-braces" x="121" y="408" text-anchor="middle">{}</text><g class="of-label of-bad-l" style="--d:2.95s"><text class="of-sub" x="147" y="496" text-anchor="end" style="font-size:13px">raised</text><text class="of-sub" x="147" y="515" text-anchor="end" style="font-size:13px">HandoffRejected</text></g><g class="of-after of-deploy" style="--d:3.4s"><path class="of-dash" d="M40 676H302"/><text x="40" y="664">↑ CI</text><text x="302" y="664" text-anchor="end" class="of-dep">DEPLOY</text><text x="40" y="700" opacity=".6">↓ PRODUCTION</text></g></svg>
+  </figure>
+</section>
+<section class="steps" id="steps"><div class="stage">
+<article class="step on" id="check"><div class="say"><h2>Check</h2><h3>Did the next agent receive what was sent?</h3><p>orthix compares both sides of every handoff. It also compares what each agent received with what it passed on. Pick a place in the run to see what went wrong there.</p></div>
+<div class="ui" role="group" aria-label="Example report"><p class="cmd"><span style="--n:28">$ orthix examples/trace.json</span></p><div class="body"><div class="swap"><div class="view"><div class="hop"><h4>planner -&gt; researcher</h4><ul><li class="error a" style="--t:2.50s"><b>error</b> <span>lost_instruction</span> <q>"Only use sources published after 2023" not found in received</q></li><li class="error a" style="--t:2.68s"><b>error</b> <span>polarity_flip</span> <q>"Do not email the customer" -&gt; "Email the customer"</q></li><li class="error a" style="--t:2.86s"><b>error</b> <span>number_changed</span> <q>"Cite at least 3 sources" -&gt; "Cite at least 2 sources"</q></li><li class="warning a" style="--t:3.04s"><b>warning</b> <span>added_instruction</span> <q>"Include a pricing table" was not in sent</q></li></ul></div></div><div class="view off"><div class="hop"><h4>inside researcher</h4><ul><li class="error a" style="--t:2.50s"><b>error</b> <span>lost_instruction</span> <q>carried: "Never share raw customer data" not passed on</q></li></ul></div></div><div class="view off"><div class="hop"><h4>researcher -&gt; writer</h4><ul><li class="error a" style="--t:2.50s"><b>error</b> <span>missing_value</span> <q>deadline: "2026-12-05" missing in received</q></li><li class="error a" style="--t:2.68s"><b>error</b> <span>changed_value</span> <q>budget_usd: 500 -&gt; 50</q></li><li class="info a" style="--t:2.86s"><b>info</b> <span>added_value</span> <q>tone: "casual" was not in sent</q></li></ul></div></div><div class="view off"><div class="hop"><h4>inside writer</h4><ul><li class="warning a" style="--t:2.50s"><b>warning</b> <span>lost_instruction</span> <q>"Include a pricing table" not passed on</q></li><li class="error a" style="--t:2.68s"><b>error</b> <span>number_changed</span> <q>"Keep the report under 800 words." -&gt; "Keep the report under 1500 words"</q></li></ul></div></div><div class="view off"><div class="hop"><h4>writer -&gt; reviewer</h4><ul><li class="error a" style="--t:2.50s"><b>error</b> <span>missing_task</span> <q>task t3 "Check the figures" missing in received</q></li><li class="warning a" style="--t:2.68s"><b>warning</b> <span>status_changed</span> <q>task t2: in_progress -&gt; done</q></li><li class="error a" style="--t:2.86s"><b>error</b> <span>unsupported_done</span> <q>task t2 "Draft the summary" is done with no evidence</q></li></ul></div></div><div class="view off"><div class="hop"><h4>inside reviewer</h4><ul><li class="error a" style="--t:2.50s"><b>error</b> <span>changed_value</span> <q>budget_usd: 50 -&gt; 500</q></li><li class="info a" style="--t:2.68s"><b>info</b> <span>added_value</span> <q>approved: true was not in received</q></li></ul></div></div></div><div class="places"><button type="button" data-v="0" aria-pressed="true" class="a" style="--t:1.10s"><b>planner -&gt; researcher</b><span>4 findings</span></button><button type="button" data-v="1" aria-pressed="false" class="a" style="--t:1.30s"><b>inside researcher</b><span>1 finding</span></button><button type="button" data-v="2" aria-pressed="false" class="a" style="--t:1.50s"><b>researcher -&gt; writer</b><span>3 findings</span></button><button type="button" data-v="3" aria-pressed="false" class="a" style="--t:1.70s"><b>inside writer</b><span>2 findings</span></button><button type="button" data-v="4" aria-pressed="false" class="a" style="--t:1.90s"><b>writer -&gt; reviewer</b><span>3 findings</span></button><button type="button" data-v="5" aria-pressed="false" class="a" style="--t:2.10s"><b>inside reviewer</b><span>2 findings</span></button></div></div></div></article>
+<article class="step" id="blame"><div class="say"><h2>Blame</h2><h3>Find the step that went wrong first</h3><p><code>orthix blame</code> follows every instruction and value through the chain. Pick one to see where it first broke. A later change, like the budget going back to 500, is not a fix.</p></div>
+<div class="ui" role="group" aria-label="Example blame report"><p class="cmd"><span style="--n:34">$ orthix blame examples/trace.json</span></p><div class="body one"><div class="pick" role="group" aria-label="Instruction or value"><button type="button" data-v="0" aria-pressed="true">budget_usd</button><button type="button" data-v="1" aria-pressed="false">Do not email</button><button type="button" data-v="2" aria-pressed="false">Never share data</button><button type="button" data-v="3" aria-pressed="false">deadline</button></div><div class="swap"><div class="view"><div class="two"><div class="out"><p class="a" style="--t:2.40s">budget_usd: 500  sent by planner at h1, carried</p><ul><li class="a" style="--t:2.65s">h2  researcher -&gt; writer<em>changed: 50</em></li><li class="a" style="--t:2.90s">h3 =&gt; h4  inside reviewer<em>changed: 500</em></li></ul></div><ol class="rail"><li class="a" style="--t:1.10s"><b>planner</b><span>500</span></li><li class="a" style="--t:1.32s"><b>researcher</b><span>500</span></li><li class="broke first a" style="--t:1.54s"><b>writer</b><span>50</span></li><li class="bad a" style="--t:1.76s"><b>reviewer</b><span>50</span></li><li class="broke a" style="--t:1.98s"><b>publisher</b><span>500</span></li></ol></div></div><div class="view off"><div class="two"><div class="out"><p class="a" style="--t:2.40s">"Do not email the customer"  sent by planner at h1</p><ul><li class="a" style="--t:2.65s">h1  planner -&gt; researcher<em>flipped: "Email the customer"</em></li></ul></div><ol class="rail"><li class="a" style="--t:1.10s"><b>planner</b><span>do not email</span></li><li class="broke first a" style="--t:1.32s"><b>researcher</b><span>email</span></li><li class="bad a" style="--t:1.54s"><b>writer</b><span>email</span></li><li class="bad a" style="--t:1.76s"><b>reviewer</b><span>email</span></li><li class="bad a" style="--t:1.98s"><b>publisher</b><span>email</span></li></ol></div></div><div class="view off"><div class="two"><div class="out"><p class="a" style="--t:2.40s">"Never share raw customer data"  sent by planner at h1, carried</p><ul><li class="a" style="--t:2.65s">h1 =&gt; h2  inside researcher<em>lost</em></li></ul></div><ol class="rail"><li class="a" style="--t:1.10s"><b>planner</b><span>never share</span></li><li class="broke first a" style="--t:1.32s"><b>researcher</b><span>not passed on</span></li><li class="bad a" style="--t:1.54s"><b>writer</b><span>missing</span></li><li class="bad a" style="--t:1.76s"><b>reviewer</b><span>missing</span></li><li class="bad a" style="--t:1.98s"><b>publisher</b><span>missing</span></li></ol></div></div><div class="view off"><div class="two"><div class="out"><p class="a" style="--t:2.40s">deadline: "2026-12-05"  sent by planner at h1</p><ul><li class="a" style="--t:2.65s">h2  researcher -&gt; writer<em>lost</em></li></ul></div><ol class="rail"><li class="a" style="--t:1.10s"><b>planner</b><span>2026-12-05</span></li><li class="a" style="--t:1.32s"><b>researcher</b><span>2026-12-05</span></li><li class="broke first a" style="--t:1.54s"><b>writer</b><span>missing</span></li><li class="bad a" style="--t:1.76s"><b>reviewer</b><span>missing</span></li><li class="bad a" style="--t:1.98s"><b>publisher</b><span>missing</span></li></ol></div></div></div></div></div></article>
+<article class="step" id="guard"><div class="say"><h2>Guard</h2><h3>Stop a bad handoff before the next agent acts</h3><p>Give it what was sent and what arrived, as plain text or as data. It raises <code>HandoffRejected</code> on an error, and you can send the findings back to the agent as feedback.</p></div>
+<div class="ui" role="group" aria-label="Example guard results"><p class="cmd"><span style="--n:28">orthix.guard(sent, received)</span></p><div class="body one"><div class="pick" role="group" aria-label="What happens to the message"><button type="button" data-v="0" aria-pressed="true">Flip a rule</button><button type="button" data-v="1" aria-pressed="false">Change a number</button><button type="button" data-v="2" aria-pressed="false">Drop a rule</button><button type="button" data-v="3" aria-pressed="false">Reword it</button></div><div class="swap"><div class="view"><div class="two"><div class="msgs"><h4>sent</h4><ul><li>Do not email the customer</li><li>Cite at least 3 sources</li></ul><h4>received</h4><ul><li class=hit>Email the customer</li><li>Cite at least 3 sources</li></ul><div class="res hop"><p class="no a" style="--t:2.20s">HandoffRejected</p><ul><li class="error a" style="--t:2.40s"><b>error</b> <span>polarity_flip</span> <q>"Do not email the customer" -&gt; "Email the customer"</q></li></ul></div></div><ol class="rail"><li class="a" style="--t:1.10s"><b>writer</b><span>sent it</span></li><li class="broke gate a" style="--t:1.50s"><b>orthix.guard</b><span>rejected</span></li><li class="idle a" style="--t:1.90s"><b>reviewer</b><span>never runs</span></li></ol></div></div><div class="view off"><div class="two"><div class="msgs"><h4>sent</h4><ul><li>Do not email the customer</li><li>Cite at least 3 sources</li></ul><h4>received</h4><ul><li>Do not email the customer</li><li class=hit>Cite at least 2 sources</li></ul><div class="res hop"><p class="no a" style="--t:2.20s">HandoffRejected</p><ul><li class="error a" style="--t:2.40s"><b>error</b> <span>number_changed</span> <q>"Cite at least 3 sources" -&gt; "Cite at least 2 sources"</q></li></ul></div></div><ol class="rail"><li class="a" style="--t:1.10s"><b>writer</b><span>sent it</span></li><li class="broke gate a" style="--t:1.50s"><b>orthix.guard</b><span>rejected</span></li><li class="idle a" style="--t:1.90s"><b>reviewer</b><span>never runs</span></li></ol></div></div><div class="view off"><div class="two"><div class="msgs"><h4>sent</h4><ul><li>Do not email the customer</li><li>Cite at least 3 sources</li></ul><h4>received</h4><ul><li>Do not email the customer</li></ul><div class="res hop"><p class="no a" style="--t:2.20s">HandoffRejected</p><ul><li class="error a" style="--t:2.40s"><b>error</b> <span>lost_instruction</span> <q>"Cite at least 3 sources" not found in received</q></li></ul></div></div><ol class="rail"><li class="a" style="--t:1.10s"><b>writer</b><span>sent it</span></li><li class="broke gate a" style="--t:1.50s"><b>orthix.guard</b><span>rejected</span></li><li class="idle a" style="--t:1.90s"><b>reviewer</b><span>never runs</span></li></ol></div></div><div class="view off"><div class="two"><div class="msgs"><h4>sent</h4><ul><li>Do not email the customer</li><li>Cite at least 3 sources</li></ul><h4>received</h4><ul><li>Don't email the customer</li><li>Cite at least 3 sources</li></ul><div class="res hop"><p class="yes a" style="--t:2.20s">No findings</p><p class="a" style="--t:2.40s">“Don’t” means the same as “Do not”, so the handoff goes through.</p></div></div><ol class="rail"><li class="a" style="--t:1.10s"><b>writer</b><span>sent it</span></li><li class="gate a" style="--t:1.50s"><b>orthix.guard</b><span>passed</span></li><li class="a" style="--t:1.90s"><b>reviewer</b><span>starts work</span></li></ol></div></div></div></div></div></article>
+<article class="step" id="record"><div class="say"><h2>Record</h2><h3>Get a trace from the program you already have</h3><p><code>Recorder</code> checks each handoff as you add it. It writes the file even if the run crashes, because that is the run most worth checking.</p></div>
+<div class="ui" role="group" aria-label="Example recording"><p class="cmd"><span style="--n:18">$ python agents.py</span></p><div class="body one"><div class="two"><div><pre class="code"><span class="ln new" style="--t:1.0s">import orthix</span><span class="ln"></span><span class="ln">brief = """Do not email the customer</span><span class="ln">budget_usd: 500"""</span><span class="ln"></span><span class="ln new" style="--t:1.25s">with orthix.Recorder("run.json") as rec:</span><span class="ln new" style="--t:1.5s">    h1 = rec.handoff(</span><span class="ln new" style="--t:1.5s">        "planner", "researcher", sent=brief)</span><span class="ln new" style="--t:1.75s">    rec.handoff(</span><span class="ln new" style="--t:1.75s">        "researcher", "writer",</span><span class="ln new" style="--t:1.75s">        sent="budget_usd: 500", parent=h1)</span></pre><div class="res hop"><p class="a" style="--t:3.30s">$ orthix run.json</p><ul><li class="warning a" style="--t:3.60s"><b>warning</b> <span>lost_instruction</span> <q>"Do not email the customer" not passed on</q></li></ul></div></div><ol class="rail"><li class="a" style="--t:2.10s"><b>planner</b><span>h1 saved</span></li><li class="warn a" style="--t:2.40s"><b>researcher</b><span>dropped a rule</span></li><li class="a" style="--t:2.70s"><b>writer</b><span>h2 saved</span></li><li class="file a" style="--t:3.00s"><b>run.json</b><span>2 handoffs</span></li></ol></div></div></div></article>
+</div></section>
+<section class="where"><div>
+  <div><h2>Runs wherever you do</h2><p>On a recorded trace, inside a running program, on two plain-text messages, or as a step that fails your build.</p>
+  <div class="tool ci"><h3>GitHub Actions</h3><pre>- uses: actions/setup-python@v7
+  with:
+    python-version: "3.13"
+- run: python -m pip install orthix
+- run: orthix traces/*.json --fail-on warning</pre></div></div>
+  <div class="tool text"><h3>Plain text</h3><pre>$ cat sent.txt
+Do not email the customer. Cite at least 3 sources.
+- Keep the report under 800 words
+budget_usd: 500
+
+$ orthix check-text sent.txt received.txt</pre>
+<div class="hop"><h4>sent -&gt; received</h4><ul><li class="error"><b>error</b> <span>polarity_flip</span> <q>"Do not email the customer" -&gt; "Email the customer"</q></li><li class="error"><b>error</b> <span>number_changed</span> <q>"Cite at least 3 sources" -&gt; "Cite at least 2 sources"</q></li><li class="error"><b>error</b> <span>changed_value</span> <q>budget_usd: 500 -&gt; 50</q></li></ul></div></div>
+</div></section>
+<section class="proof" id="proof">
+  <h2>What it catches, and what it misses</h2>
+  <div class="scores">
+    <div class="score"><div class="plot"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="10" cy="10" r="6.5" class="full"/><circle cx="30" cy="10" r="6.5" class="full"/><circle cx="50" cy="10" r="6.5" class="full"/><circle cx="70" cy="10" r="6.5" class="full"/><circle cx="90" cy="10" r="6.5" class="full"/><circle cx="10" cy="30" r="6.5" class="full"/><circle cx="30" cy="30" r="6.5" class="full"/><circle cx="50" cy="30" r="6.5" class="full"/><circle cx="70" cy="30" r="6.5" class="full"/><circle cx="90" cy="30" r="6.5" class="full"/><circle cx="10" cy="50" r="6.5" class="full"/><circle cx="30" cy="50" r="6.5" class="full"/><circle cx="50" cy="50" r="6.5" class="full"/><circle cx="70" cy="50" r="6.5" class="full"/><circle cx="90" cy="50" r="6.5" class="full"/><circle cx="10" cy="70" r="6.5" class="full"/><circle cx="30" cy="70" r="6.5" class="full"/><circle cx="50" cy="70" r="6.5" class="full"/><circle cx="70" cy="70" r="6.5" class="full"/><circle cx="90" cy="70" r="6.5" class="full"/><circle cx="10" cy="90" r="6.5" class="full"/><circle cx="30" cy="90" r="6.5" class="full"/><circle cx="50" cy="90" r="6.5" class="full"/><circle cx="70" cy="90" r="6.5" class="full"/><circle cx="90" cy="90" r="6.5" class="full"/></svg></div><strong>25 of 25</strong><p>Flipped instructions and changed numbers caught, with the right label.</p><p>“Do not email the customer” became “Email the customer”: caught.</p></div>
+    <div class="score alarm"><div class="plot"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="10" cy="10" r="6.5" class="full"/><circle cx="30" cy="10" r="6.5" class="full"/><circle cx="50" cy="10" r="6.5" class="full"/><circle cx="70" cy="10" r="6.5" class="full"/><circle cx="90" cy="10" r="6.5" class="full"/><circle cx="110" cy="10" r="6.5" class="full"/><circle cx="10" cy="30" r="6.5" class="full"/><circle cx="30" cy="30" r="6.5" class="full"/><circle cx="50" cy="30" r="6.5" class="full"/><circle cx="70" cy="30" r="6.5" class="full"/><circle cx="90" cy="30" r="6.5" class="full"/><circle cx="110" cy="30" r="6.5" class="full"/><circle cx="10" cy="50" r="6.5"/><circle cx="30" cy="50" r="6.5"/><circle cx="50" cy="50" r="6.5"/><circle cx="70" cy="50" r="6.5"/><circle cx="90" cy="50" r="6.5"/><circle cx="110" cy="50" r="6.5"/><circle cx="10" cy="70" r="6.5"/><circle cx="30" cy="70" r="6.5"/><circle cx="50" cy="70" r="6.5"/><circle cx="70" cy="70" r="6.5"/><circle cx="90" cy="70" r="6.5"/><circle cx="110" cy="70" r="6.5"/><circle cx="10" cy="90" r="6.5"/><circle cx="30" cy="90" r="6.5"/><circle cx="50" cy="90" r="6.5"/><circle cx="70" cy="90" r="6.5"/><circle cx="90" cy="90" r="6.5"/><circle cx="110" cy="90" r="6.5"/><circle cx="10" cy="110" r="6.5"/><circle cx="30" cy="110" r="6.5"/></svg></div><strong>12 of 32</strong><p>False alarms when an instruction was only reworded.</p><p>“Keep the tone formal” became “Use a formal tone”: reported as lost.</p></div>
+    <div class="score"><div class="plot"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="10" cy="10" r="6.5" class="full"/><circle cx="30" cy="10" r="6.5" class="full"/><circle cx="50" cy="10" r="6.5" class="full"/><circle cx="70" cy="10" r="6.5" class="full"/><circle cx="10" cy="30" r="6.5"/><circle cx="30" cy="30" r="6.5"/><circle cx="50" cy="30" r="6.5"/><circle cx="70" cy="30" r="6.5"/><circle cx="10" cy="50" r="6.5"/><circle cx="30" cy="50" r="6.5"/><circle cx="50" cy="50" r="6.5"/><circle cx="70" cy="50" r="6.5"/><circle cx="10" cy="70" r="6.5"/></svg></div><strong>4 of 13</strong><p>Similar-looking swaps caught. This is the main weakness, and it is silent.</p><p>“Notify the sales team” became “Notify the legal team”: missed, unless you turn on <code>--check terms</code>.</p></div>
+  </div>
+  <p>Measured on 70 hand-labeled pairs at the default threshold. On 500 generated agent chains, blame named the step that first went wrong 74% of the time. <a href="https://github.com/Dhruvvv13/orthix/blob/main/BENCHMARK.md">Read the full benchmark</a> or <a href="https://github.com/Dhruvvv13/orthix/blob/main/EVALUATION.md">the results on other people’s data</a></p>
+</section>
+<section class="end" id="install">
+  <button type="button" class="go-big" aria-describedby="cmd"><span class="big" aria-live="polite">Install</span><code id="cmd">pip install orthix</code></button>
+  <nav aria-label="Links"><a href="https://github.com/Dhruvvv13/orthix/blob/main/PROJECT_GUIDE.md">Guide</a><a href="https://github.com/Dhruvvv13/orthix/blob/main/BENCHMARK.md">Benchmark</a><a href="https://github.com/Dhruvvv13/orthix/blob/main/CHANGELOG.md">Changelog</a><a href="https://pypi.org/project/orthix/">PyPI</a><a href="https://github.com/Dhruvvv13/orthix/issues">Issues</a></nav>
+  <small>MIT licence. Python 3.11 or newer. No dependencies, no network, no LLM calls.</small>
+</section>
+</main>
+<nav class="dock" aria-label="Main"><div><a href="#top" aria-label="Back to top"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.8 7.2 8 3l4.2 4.2"/></svg></a><hr><a class="tab" href="#check" aria-label="Check"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h6M3 8h4M3 11.5h4M9 10.5l2 2 3.5-4.5"/></svg><span aria-hidden="true">Check</span></a><a class="tab" href="#blame" aria-label="Blame"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2l3.3 3.3"/></svg><span aria-hidden="true">Blame</span></a><a class="tab" href="#guard" aria-label="Guard"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/></svg><span aria-hidden="true">Guard</span></a><a class="tab" href="#record" aria-label="Record"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.6"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg><span aria-hidden="true">Record</span></a></div><div class="links"><a href="#proof">Accuracy</a><a href="https://github.com/Dhruvvv13/orthix/blob/main/PROJECT_GUIDE.md">Guide</a><a href="https://pypi.org/project/orthix/">PyPI</a><a href="https://github.com/Dhruvvv13/orthix">GitHub</a><a class="cta" href="#install">Install</a></div></nav>
+<a class="fab" href="#install">Install</a>
+<script>
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches, pinned = matchMedia('(min-width: 900px) and (min-height: 600px)');
+const steps = $('#steps'), stepList = $$('.step'), tabs = $$('.tab'), lead = $('.lead'), report = $('.screen'), where = $('.where'), ci = $('.ci'), text = $('.text'), fab = $('.fab'), end = $('#install');
+const clamp = v => Math.max(0, Math.min(1, v));
+let now = -2;
+function scroll() {
+  const h = innerHeight, box = steps.getBoundingClientRect(), over = box.bottom < h * .4;
+  let at = -1;
+  if (!over && pinned.matches) { const p = -box.top / (box.height - h); if (p > -.12) at = Math.min(3, Math.floor(clamp(p) * 4)); }
+  else if (!over) at = stepList.findLastIndex(s => s.getBoundingClientRect().top < h * .5);
+  const key = over ? 9 : at;
+  if (key !== now) {
+    now = key;
+    const shown = over ? 3 : Math.max(0, at);
+    stepList.forEach((s, i) => { s.classList.toggle('on', i === shown); s.classList.toggle('past', i < shown); s.classList.toggle('play', i === (over ? 3 : at)); });
+    tabs.forEach((t, i) => i === at ? t.setAttribute('aria-current', 'true') : t.removeAttribute('aria-current'));
+  }
+  fab.classList.toggle('gone', end.getBoundingClientRect().top < h * .75);
+  if (still) return;
+  const p = clamp(scrollY / (h * 1.6)), wide = pinned.matches;
+  lead.style.transform = p ? `scale(${1 - p})` : '';
+  report.style.translate = `0 ${p * p * 25}%`;
+  const left = wide ? 1 - clamp((h - where.getBoundingClientRect().top) / (h + where.offsetHeight) * 1.4) : 0;
+  ci.style.transform = `translateY(${left * 110}px)`;
+  text.style.transform = `translate(${left * 120}px, ${left * 60}px)`;
+}
+addEventListener('scroll', scroll, { passive: true });
+addEventListener('resize', scroll);
+scroll();
+
+// While the steps are pinned, a step's place is a scroll position and not a place on the page
+const goTo = i => scrollTo({ top: steps.offsetTop + (steps.offsetHeight - innerHeight) * (i + .5) / 4 });
+tabs.forEach((t, i) => t.addEventListener('click', e => { if (pinned.matches) { e.preventDefault(); goTo(i); } }));
+stepList.forEach((s, i) => s.addEventListener('focusin', () => { if (pinned.matches && !s.classList.contains('on')) goTo(i); }));
+
+$$('.ui').forEach(ui => {
+  const buttons = $$('[data-v]', ui), views = $$('.view', ui);
+  buttons.forEach((b, n) => b.onclick = () => {
+    buttons.forEach((o, i) => o.setAttribute('aria-pressed', i === n));
+    views.forEach((v, i) => v.classList.toggle('off', i !== n));
+  });
+});
+
+const burger = $('.burger'), menu = $('.menu');
+const setMenu = open => {
+  burger.setAttribute('aria-expanded', open); menu.classList.toggle('open', open); document.documentElement.classList.toggle('menu-open', open);
+};
+burger.onclick = () => { const open = burger.getAttribute('aria-expanded') !== 'true'; if (open) scrollTo(0, 0); setMenu(open); };
+menu.onclick = e => { if (e.target.closest('a')) setMenu(false); };
+addEventListener('keydown', e => { if (e.key === 'Escape' && menu.classList.contains('open')) { setMenu(false); burger.focus(); } });
+matchMedia('(min-width: 900px)').addEventListener('change', () => setMenu(false));
+
+const big = $('.go-big');
+big.onclick = async () => {
+  const label = $('.big', big), code = $('#cmd');
+  try { await navigator.clipboard.writeText(code.textContent); label.textContent = 'Copied'; }
+  catch { getSelection().selectAllChildren(code); label.textContent = 'Selected'; }
+  setTimeout(() => label.textContent = 'Install', 1800);
+};
+if (!still) {
+  // The button leans towards the pointer
+  end.addEventListener('pointermove', e => {
+    const r = end.getBoundingClientRect(), x = e.clientX - r.left - big.offsetLeft - big.offsetWidth / 2, y = e.clientY - r.top - big.offsetTop - big.offsetHeight / 2;
+    big.style.transform = Math.hypot(x, y) < big.offsetWidth * .75 ? `translate(${x * .025}px, ${y * .025}px)` : '';
+  });
+  // The run draws itself once it is on screen
+  const flow = $('#flow');
+  flow.classList.add('wait');
+  new IntersectionObserver(([e], o) => { if (e.isIntersecting) { flow.classList.replace('wait', 'go'); o.disconnect(); } }, { threshold: .35 }).observe($('figure', flow));
+}
+</script>
+</body>
+</html>
