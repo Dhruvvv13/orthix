@@ -2,6 +2,8 @@
 
 Find where a multi-agent run lost or changed an instruction, and which agent did it.
 
+**Website:** https://orthix.vercel.app
+
 When one AI agent hands work to another, things go missing on the way. "Do not email the customer" becomes "Email the customer", a budget of 500 becomes 50, a rule the planner set never reaches the writer, or a task is marked done with nothing to show for it. Every agent looks fine on its own, so nobody notices, and when the final answer is wrong, nobody can say which step broke it.
 
 Research on multi-agent failures points the same way. Most failures come from coordination between agents rather than from any single model ([MAST, NeurIPS 2025](https://arxiv.org/abs/2503.13657)). Agents drop context when they re-delegate ([Anthropic](https://www.anthropic.com/engineering/multi-agent-research-system), [Cognition](https://cognition.ai/blog/dont-build-multi-agents)). Checking every handoff stops errors from snowballing ([2026](https://arxiv.org/abs/2608.14588)). And finding the step that caused a failure is hard: the best method in [Who&When (ICML 2025)](https://arxiv.org/abs/2505.00212) found it only 14.2% of the time on average.
